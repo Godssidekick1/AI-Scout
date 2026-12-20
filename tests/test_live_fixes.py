@@ -348,3 +348,54 @@ def test_budget_in_pounds_is_converted_in_code_and_min_age_is_read(monkeypatch):
     f = to_euros(fallback_parse("an established centre-back for Chelsea, under £150M, over 28 years of age"))
     assert f.min_age == 29 and f.max_age is None and f.budget_stated == "£150M"
     assert fallback_parse("striker, 30 or older, budget 20m").min_age == 30
+
+
+# ── "World class, experienced, £150M" must mean the best, not the cheapest ───
+def test_calibre_separates_world_class_from_mid_table_veterans():
+    # 2025-26 numbers: club Elo, minutes, market value (EUR M), age
+    from analysis.calibre import calibre, meets_level
+    dias = calibre(1726, 2142, 55, 29)
+    van_dijk = calibre(1733, 3420, 15, 35)          # cheap only because he is 35
+    bell = calibre(1490, 1460, 0.6, 35)             # Mainz, topped the old list on price
+    kempf = calibre(1456, 2317, 3.5, 31)
+    assert dias > 90 and van_dijk > 90 and bell < 30 and kempf < 35
+    assert meets_level(dias, "world_class") and not meets_level(bell, "world_class")
+    assert not meets_level(None, "top_club") and meets_level(None, "any")
+
+
+def test_fallback_reads_the_briefs_vocabulary():
+    from agents.request_parser import fallback_parse
+    c = fallback_parse("a world class, experienced centre-back for Chelsea, under £150M, over 28")
+    assert (c.level, c.experience, c.price_attitude) == ("world_class", "proven", "quality_first")
+    c = fallback_parse("a seasoned, battle-tested striker who has been there and done it")
+    assert c.experience == "proven"
+    c = fallback_parse("a cheap hidden gem winger, Moneyball style")
+    assert c.price_attitude == "value" and c.level == "any"
+    c = fallback_parse("squad depth at left back, a backup")
+    assert c.level == "squad"
+
+
+def test_quality_first_brief_ranks_the_better_player_above_the_cheaper_one():
+    from agents.report_writer import write_reports
+    from models.llm_schemas import SearchConstraints
+
+    def cand(pid, name, cal, value, age):
+        return {"player_id": pid, "name": name, "team": "X", "league": "premier_league", "season": "2025",
+                "age": age, "minutes_played": 2500, "calibre": cal, "market_value_eur_m": value,
+                "role_fit": {"ball_playing_cb": 0.3, "stopper_cb": 0.3}}
+    fins = {"a": {"player_id": "a", "player_name": "Elite", "value_for_money_score": 40},
+            "b": {"player_id": "b", "player_name": "Cheap", "value_for_money_score": 95}}
+    for attitude, top in (("quality_first", "Elite"), ("value", "Cheap")):
+        c = SearchConstraints(position="center back", price_attitude=attitude)
+        state = {"constraints": c.model_dump(), "candidates": [cand("a", "Elite", 95, 60, 29), cand("b", "Cheap", 30, 2, 29)],
+                 "character_reports": {}, "financial_assessments": fins}
+        out = run(write_reports(state))
+        assert out["scouting_reports"][0]["player_name"] == top, attitude
+        assert out["scouting_reports"][0]["score_weights"]["financial"] == (0.0 if attitude == "quality_first" else 0.20)
+
+
+def test_defender_fit_comes_from_defensive_roles_not_attacking_stats():
+    from agents.report_writer import defender_fit
+    fit, cov = defender_fit({"role_fit": {"ball_playing_cb": 1.0, "stopper_cb": 0.0}}, "Guardiola possession")
+    assert cov == 1.0 and fit == round(50 + 15 * 0.65, 1)
+    assert defender_fit({"xGChain_p90": 0.5}, None) is None

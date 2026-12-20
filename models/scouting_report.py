@@ -73,4 +73,7 @@ class ScoutingReport(BaseModel):
     executive_summary: str = ""
     why_recommended: str = ""                        # the finder agent's own one-line reason
     positions: Dict[str, float] = Field(default_factory=dict)   # {Transfermarkt position: share of starts}
+    calibre: Optional[float] = None                  # level 0-100 (analysis.calibre)
+    role_fit: Dict[str, float] = Field(default_factory=dict)
+    score_weights: Dict[str, float] = Field(default_factory=dict)   # the weights behind overall_score
     data_sources: List[str] = Field(default_factory=list)

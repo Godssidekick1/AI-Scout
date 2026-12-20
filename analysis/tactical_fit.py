@@ -40,6 +40,9 @@ SYSTEM_PROFILES: Dict[str, Dict[str, float]] = {
     # Positional play with high work rate
     "arteta": {"xGChain_p90": 3, "xGBuildup_p90": 2, "xA_p90": 2, "npxG_p90": 2,
                "ea_defending": 1, "ea_physical": 1},
+    # Xabi Alonso: possession through a back three, wing-backs and quick combinations
+    "alonso": {"xGBuildup_p90": 3, "xGChain_p90": 3, "xA_p90": 2, "key_passes_p90": 2, "npxG_p90": 1,
+               "ea_passing": 2, "ea_dribbling": 1},
     # Intensity, directness, end product
     "conte": {"npxG_p90": 3, "shots_p90": 2, "xGChain_p90": 2,
               "ea_physical": 2, "ea_pace": 2, "ea_defending": 1},
@@ -51,6 +54,7 @@ _SYSTEM_KEYWORDS = [
     ("slot", ("slot", "liverpool", "4-3-3")),
     ("guardiola", ("guardiola", "pep", "possession", "city")),
     ("arteta", ("arteta", "arsenal")),
+    ("alonso", ("alonso", "xabi", "leverkusen")),
     ("conte", ("conte", "3-5-2", "3-4-3")),
 ]
 

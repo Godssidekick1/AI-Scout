@@ -25,7 +25,33 @@ from models.scouting_report import CharacterReport, FinancialAssessment, Scoutin
 
 logger = logging.getLogger(__name__)
 
-WEIGHTS = {"tactical": 0.30, "statistical": 0.25, "character": 0.20, "financial": 0.15, "fitness": 0.10}
+# How much each part counts, by how much price matters to the brief (price_attitude). The budget is
+# always a hard cap (the verifier); "financial" is how cheap he is inside it, so a brief for a world-class
+# player with GBP 150M must not rank a EUR 0.6M 35-year-old first because he is cheap. "level" is the
+# calibre score (club strength, age-adjusted value, minutes).
+WEIGHT_SETS = {
+    "value":         {"tactical": 0.25, "statistical": 0.25, "level": 0.05, "character": 0.15, "financial": 0.20, "fitness": 0.10},
+    "balanced":      {"tactical": 0.25, "statistical": 0.25, "level": 0.15, "character": 0.15, "financial": 0.10, "fitness": 0.10},
+    "quality_first": {"tactical": 0.25, "statistical": 0.25, "level": 0.30, "character": 0.10, "financial": 0.00, "fitness": 0.10},
+}
+WEIGHTS = WEIGHT_SETS["balanced"]
+
+# Defenders' tactical fit comes from their role scores, blended by what the system asks of them:
+# possession and back-three build-up sides want ball-players, direct sides want stoppers.
+DEFENDER_ROLES = {"CB": ("ball_playing_cb", "stopper_cb"), "FB": ("attacking_fullback", "defensive_fullback")}
+BUILD_UP_SHARE = {"guardiola": 0.65, "arteta": 0.65, "slot": 0.6, "alonso": 0.65, "conte": 0.45, "general": 0.5}
+
+
+def defender_fit(cand: Dict, tactical_system) -> "tuple | None":
+    """(fit 0-100, coverage) for a centre-back or full-back from his role scores, or None."""
+    from analysis.tactical_fit import system_key
+    fit = cand.get("role_fit") or {}
+    for on_ball, off_ball in DEFENDER_ROLES.values():
+        if on_ball in fit and off_ball in fit:
+            share = BUILD_UP_SHARE.get(system_key(tactical_system), 0.5)
+            blend = share * fit[on_ball] + (1 - share) * fit[off_ball]
+            return round(min(max(50 + 15 * blend, 0), 100), 1), 1.0
+    return None
 
 SUMMARY_SYSTEM_PROMPT = """You are a Premier League chief scout.
 For each player in the JSON, write a 3-4 sentence executive summary: tactical fit for the
@@ -62,17 +88,25 @@ async def write_reports(state: Dict) -> Dict:
         char = CharacterReport.model_validate(chars.get(pid) or {"player_id": pid, "player_name": cand["name"]})
         fin = FinancialAssessment.model_validate(fins.get(pid) or {"player_id": pid, "player_name": cand["name"]})
 
-        fit, coverage = tactical_fit(cand, c.tactical_system)
+        fit, coverage = defender_fit(cand, c.tactical_system) or tactical_fit(cand, c.tactical_system)
         stat = statistical_rating(cand, family)
-        if cand.get("role_score") is not None:
+        role_score = cand.get("role_score")
+        if role_score is None and cand.get("role_fit"):
+            role_score = max(cand["role_fit"].values())
+        if role_score is not None:
             # The forecast model's role score replaces the raw-stat rating: 0 (average in role) -> 50.
-            stat = round(min(max(50 + 15 * cand["role_score"], 0), 100), 1)
+            stat = round(min(max(50 + 15 * role_score, 0), 100), 1)
+        level = cand.get("calibre")
+        w = dict(WEIGHT_SETS.get(c.price_attitude, WEIGHTS))
+        if level is None:                       # no level known: its weight goes to output
+            w["statistical"] += w.pop("level")
         overall = round(
-            fit * WEIGHTS["tactical"]
-            + stat * WEIGHTS["statistical"]
-            + char.attitude_score * 10 * WEIGHTS["character"]
-            + fin.value_for_money_score * WEIGHTS["financial"]
-            + (10 - char.injury_risk_score) * 10 * WEIGHTS["fitness"], 1)
+            fit * w["tactical"]
+            + stat * w["statistical"]
+            + (level or 0) * w.get("level", 0)
+            + char.attitude_score * 10 * w["character"]
+            + fin.value_for_money_score * w["financial"]
+            + fitness(char.injury_risk_score, cand.get("age")) * w["fitness"], 1)
 
         reports.append(ScoutingReport(
             player_id=pid,
@@ -93,7 +127,7 @@ async def write_reports(state: Dict) -> Dict:
             verdict=verdict(overall, char.injury_risk_score, fin.transfer_feasibility),
             strengths=strengths(cand),
             weaknesses=weaknesses(cand, family),
-            risk_factors=risks(char, fin),
+            risk_factors=risks(char, fin, cand.get("age")),
             similar_players=[p["name"] for p in engine.find_similar(cand, n=3, exclude_id=pid)],
             benchmark_comparison={benchmark["name"]: cosine_similarity(cand, benchmark)} if benchmark else {},
             key_stats={k: cand.get(k, 0) for k in KEY_STATS},
@@ -104,6 +138,9 @@ async def write_reports(state: Dict) -> Dict:
             financial_assessment=fin,
             why_recommended=cand.get("why_recommended", ""),
             positions=cand.get("positions") or {},
+            calibre=level,
+            role_fit=cand.get("role_fit") or {},
+            score_weights=w,
             data_sources=sorted(set(cand.get("sources", []) + char.sources)),
         ))
 
@@ -139,6 +176,14 @@ def value_gaps(candidates: List[Dict], fins: Dict) -> Dict[str, float]:
         return {}
     gaps = value_gap(np.array(scores, float), np.array(values, float))
     return {i: round(float(g), 2) for i, g in zip(ids, gaps) if g == g}
+
+
+def fitness(injury_risk: float, age) -> float:
+    """0-100: injury record, less 8 a year past 32 (decline and the risk of a short career at the club)."""
+    base = (10 - injury_risk) * 10
+    if age:
+        base -= 8 * max(0, int(age) - 32)
+    return max(base, 0.0)
 
 
 def verdict(overall: float, injury_risk: float, feasibility: str) -> str:
@@ -183,8 +228,12 @@ def weaknesses(s: Dict, family: str) -> List[str]:
     return out[:4] or ["No major statistical weaknesses"]
 
 
-def risks(char: CharacterReport, fin: FinancialAssessment) -> List[str]:
+def risks(char: CharacterReport, fin: FinancialAssessment, age=None) -> List[str]:
     out = []
+    if age and age >= 33:
+        out.append(f"Age {int(age)}: a one- or two-season signing with little resale value")
+    elif age and age >= 31:
+        out.append(f"Age {int(age)}: resale value falls fast from here")
     if char.attitude_score < 6:
         out.append("Character concerns in news coverage")
     if char.discipline_issues:

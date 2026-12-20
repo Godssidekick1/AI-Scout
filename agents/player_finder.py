@@ -27,11 +27,12 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, System
 from langchain_core.tools import StructuredTool
 from pydantic import BaseModel, Field
 
+from analysis.calibre import LEVEL_FLOOR, calibre
 from config import settings
 from core import llm
 from core.context import get_context
 from core.tracing import emit, span, traced_node
-from data_sources.understat_source import UNDERSTAT_LEAGUES
+from data_sources.understat_source import UNDERSTAT_LEAGUES, position_family
 from models.llm_schemas import LeagueKey, RoleKey, SearchConstraints
 from models.player_data import ProposedCandidate
 
@@ -56,8 +57,32 @@ You also have a forecast model fitted on past seasons:
 - find_role_candidates: players whose style fits a role, projected to next season at the target club, ranked by
   role_score (0 = average in the role), with value_gap (positive = cheap for his projected output).
 - project_player: one player's projection at a club, with an 80% range.
-Start with find_role_candidates. The point is hidden value, not famous names: if most candidates are expensive or
-obvious, call it again with a lower max_value_m or max_age. Prefer high role_score with positive value_gap."""
+Each result also has calibre (0-100): the player's level from his club's strength, his age-adjusted market value
+and his minutes. Dias, van Dijk and Gabriel score 90+; a regular at a relegation side scores 25-35.
+Start with find_role_candidates, passing min_level when the brief asks for a level.
+{intent}"""
+
+# What to aim for, from how the brief reads (SearchConstraints.level / experience / price_attitude).
+INTENT = {
+    "value": "The brief wants value: prefer high role_score with positive value_gap; if most candidates are "
+             "expensive or obvious, call it again with a lower max_value_m.",
+    "balanced": "Balance quality and price: role_score and calibre first, value_gap as a tiebreak.",
+    "quality_first": "The brief wants the best player the budget can buy, not a bargain: rank by calibre and "
+                     "role_score, ignore value_gap, and propose established players at strong clubs. A cheap "
+                     "veteran at a mid-table side is the wrong answer here even if his stats look fine. The budget "
+                     "is only a ceiling. Do not lower max_value_m below the budget.",
+}
+LEVEL_HELP = {
+    "world_class": "Level asked: world class (calibre 77+).",
+    "top_club": "Level asked: top-club standard (calibre 58+).",
+    "starter": "Level asked: a regular starter (calibre 35+).",
+    "squad": "Level asked: squad depth; level matters little.",
+}
+DEFENDER_HELP = ("For defenders, search_league_players ranks by attacking involvement, which says little about "
+                 "defending: use find_role_candidates with stopper_cb / ball_playing_cb (or the full-back roles), "
+                 "whose role scores use tackles, interceptions, aerials, clearances and progressive passing. "
+                 "For a centre-back, search BOTH stopper_cb and ball_playing_cb and build the list from both: "
+                 "the best centre-backs are often strong in one and average in the other.")
 
 SORT_FIELDS = Literal["xGChain_p90", "npxG_p90", "xA_p90", "key_passes_p90", "xGBuildup_p90", "goals_p90"]
 _COMPACT_FIELDS = ["name", "team", "understat_position", "minutes_played", "goals", "assists",
@@ -80,6 +105,9 @@ class NameArgs(BaseModel):
 
 class RoleSearchArgs(BaseModel):
     role: RoleKey
+    min_level: Optional[Literal["starter", "top_club", "world_class"]] = Field(
+        default=None, description="Keep only players at this level or above (calibre), when the brief asks for one. "
+                                  "Results are then ranked by calibre as well as role score.")
     min_age: Optional[int] = Field(default=None, description="Minimum age in years, when the brief sets one.")
     max_age: Optional[int] = None
     max_value_m: Optional[float] = Field(default=None, description="Maximum market value, EUR millions.")
@@ -116,14 +144,6 @@ def _finite(x):
     return x
 
 
-def at_least(df, min_age: Optional[int], limit: int):
-    """Keep players aged min_age or more (the model's search has only a maximum age); unknown ages go."""
-    if df is None or df.empty or not min_age:
-        return df
-    age = df["age_now"] if "age_now" in df else df["age"]
-    return df[age.notna() & (age >= min_age)].head(limit)
-
-
 def tool_json(obj) -> str:
     """JSON for a tool result: strictly valid (no NaN), numpy values made plain."""
     return json.dumps(_finite(obj), default=str, allow_nan=False)
@@ -146,11 +166,40 @@ def _forecast_row(row) -> Dict:
                     else None if row["age"] != row["age"] else round(float(row["age"]), 1)),
             "market_value_m": None if value != value or value is None else round(float(value) / 1e6, 1),
             "role_score": row.get("role_score"), "value_gap": row.get("value_gap"),
-            "style_similarity": row.get("style_similarity"), "projection_next_season": projection_dict(row)}
+            "style_similarity": row.get("style_similarity"), "calibre": row.get("calibre"),
+            "projection_next_season": projection_dict(row)}
 
 
-def build_tools(service=None, target_team: Optional[str] = None) -> List[StructuredTool]:
+def add_calibre(df, service):
+    """A calibre column (analysis.calibre) for a frame of the model's players."""
+    import pandas as pd
+    if df is None or df.empty:
+        return df
+    cur = service.current()
+    elo = dict(zip(cur["us_id"], cur["elo"])) if "elo" in cur else {}
+    age = df["age_now"] if "age_now" in df else df["age"]
+    vals = df["market_value_eur"] if "market_value_eur" in df else pd.Series(None, index=df.index)
+    df = df.copy()
+    df["calibre"] = [calibre(elo.get(u), m, None if v != v or v is None else v / 1e6, a)
+                     for u, m, v, a in zip(df["us_id"], df["minutes"], vals, age)]
+    return df
+
+
+def rank_for_level(df, min_level: Optional[str], limit: int):
+    """Drop players below the level and rank by role score plus calibre (both matter for a level brief)."""
+    if df is None or df.empty or not min_level:
+        return df.head(limit) if df is not None else df
+    floor = LEVEL_FLOOR[min_level]
+    df = df[df["calibre"].notna() & (df["calibre"] >= floor)]
+    order = df["role_score"].fillna(0) + (df["calibre"] - 50) / 20     # 20 calibre points ~ 1 role-score unit
+    return df.assign(_rank=order).sort_values("_rank", ascending=False).drop(columns="_rank").head(limit)
+
+
+def build_tools(service=None, target_team: Optional[str] = None,
+                brief_level: Optional[str] = None) -> List[StructuredTool]:
+    """brief_level: the level the brief asked for; the role search applies it even when the agent forgets."""
     ctx = get_context()
+    brief_level = brief_level if brief_level in ("starter", "top_club", "world_class") else None
 
     async def search_league_players(league: str, position: str, sort_by: str = "xGChain_p90",
                                     min_minutes: int = 600, limit: int = 12) -> str:
@@ -170,15 +219,17 @@ def build_tools(service=None, target_team: Optional[str] = None) -> List[Structu
     async def submit_candidates(candidates: List[ProposedCandidate]) -> str:
         return "submitted"
 
-    async def find_role_candidates(role: str, min_age: Optional[int] = None, max_age: Optional[int] = None,
-                                   max_value_m: Optional[float] = None, leagues: Optional[List[str]] = None,
-                                   limit: int = 12) -> str:
-        df = await asyncio.to_thread(service.candidates, role, limit * 4 if min_age else limit, target_team, max_age,
+    async def find_role_candidates(role: str, min_level: Optional[str] = None, min_age: Optional[int] = None,
+                                   max_age: Optional[int] = None, max_value_m: Optional[float] = None,
+                                   leagues: Optional[List[str]] = None, limit: int = 12) -> str:
+        min_level = min_level or brief_level
+        pool = 200 if min_level else limit
+        df = await asyncio.to_thread(service.candidates, role, pool, target_team, max_age,
                                      max_value_m * 1e6 if max_value_m else None, settings.MIN_MINUTES_FLOOR,
-                                     leagues or None, age_on=date.today())
-        df = at_least(df, min_age, limit)
+                                     leagues or None, min_age=min_age, age_on=date.today())
+        df = rank_for_level(add_calibre(df, service), min_level, limit)
         if df is None or df.empty:
-            return "No players match. Loosen the filters."
+            return "No players match. Loosen the filters (a lower min_level, or more leagues)."
         return tool_json([_forecast_row(r) for _, r in df.iterrows()])
 
     async def project_player(name: str, team: Optional[str] = None, to_team: Optional[str] = None) -> str:
@@ -241,9 +292,21 @@ async def find_players(state: Dict) -> Dict:
     }
 
 
+def forecast_help(c: SearchConstraints) -> str:
+    intent = INTENT.get(c.price_attitude, INTENT["balanced"])
+    extra = [LEVEL_HELP[c.level]] if c.level in LEVEL_HELP else []
+    if c.experience == "proven":
+        extra.append("Experience asked: established regulars (1500+ minutes last season), not breakthrough players.")
+    elif c.experience == "prospect":
+        extra.append("The brief wants a prospect: young players with a high ceiling.")
+    if position_family(c.position) == "defender":
+        extra.append(DEFENDER_HELP)
+    return FORECAST_HELP.format(intent=" ".join([intent, *extra]))
+
+
 async def run_agent(c: SearchConstraints, rejected: List[Dict], have: set) -> List[ProposedCandidate]:
     service = await get_context().forecast()
-    tools = build_tools(service, c.target_team)
+    tools = build_tools(service, c.target_team, c.level)
     by_name = {t.name: t for t in tools}
     chat = llm.get_chat_model(settings.GEMINI_MODEL, temperature=0.3)
     model = chat.bind_tools(tools)
@@ -261,7 +324,7 @@ async def run_agent(c: SearchConstraints, rejected: List[Dict], have: set) -> Li
         task["already_accepted"] = sorted(have)
     messages: List[BaseMessage] = [
         SystemMessage(content=FINDER_SYSTEM_PROMPT.format(n=settings.MAX_CANDIDATES,
-                                                          forecast_help=FORECAST_HELP if service else "")),
+                                                          forecast_help=forecast_help(c) if service else "")),
         HumanMessage(content=json.dumps(task)),
     ]
 
@@ -315,10 +378,11 @@ async def baseline_search(c: SearchConstraints, exclude: set) -> List[ProposedCa
     service = await ctx.forecast()
     if service is not None and c.role:
         n = settings.MAX_CANDIDATES * 2
-        df = await asyncio.to_thread(service.candidates, c.role, n * 4 if c.min_age else n, c.target_team, c.max_age,
+        level = c.level if c.level in LEVEL_FLOOR and LEVEL_FLOOR[c.level] > 0 else None
+        df = await asyncio.to_thread(service.candidates, c.role, 200 if level else n, c.target_team, c.max_age,
                                      c.budget_max_m * 1e6 if c.budget_max_m else None, c.min_minutes,
-                                     c.target_leagues or None, exclude, age_on=date.today())
-        df = at_least(df, c.min_age, n)
+                                     c.target_leagues or None, exclude, min_age=c.min_age, age_on=date.today())
+        df = rank_for_level(add_calibre(df, service), level, n)
         if df is not None and not df.empty:
             return [ProposedCandidate(name=r["name"], team=r["team"],
                                       reason=f"Projected role score {r['role_score']:+.2f} for {c.role} (model)")

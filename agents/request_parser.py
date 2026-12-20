@@ -21,6 +21,11 @@ logger = logging.getLogger(__name__)
 
 PARSER_SYSTEM_PROMPT = """You are the lead scout at a Premier League club.
 Turn the user's scouting request into search constraints.
+Read it the way a scout would: the wording and tone carry the brief. "World class", "a proper
+leader", "someone who's been there and done it", "a bargain", "squad depth" all change who belongs on
+the list, so set level, experience and price_attitude from synonyms, slang and implication, not only
+from exact words. Never invent an age limit from words like "experienced" or "young": set ages only when
+the request gives a number. A big budget with "the best" or "world class" means price should not matter.
 Only fill a field when the request states or clearly implies it; otherwise leave it null or empty.
 "under 25" means max_age 24; "over 28" means min_age 29.
 Give the budget as the user wrote it, in millions, with its currency (do not convert pounds or dollars).
@@ -51,6 +56,10 @@ async def parse_request(state: Dict) -> Dict:
     c = to_euros(constraints)
     if c.min_age and c.max_age and c.min_age > c.max_age:
         c.min_age, c.max_age = c.max_age, c.min_age
+    if c.level in ("world_class", "top_club") and c.price_attitude == "balanced":
+        c.price_attitude = "quality_first"          # "world class" with a budget: price is a cap, not a goal
+    if c.experience == "prospect" and not c.max_age:
+        c.max_age = 23                              # "young" in football: 23 and under
     if c.min_minutes < settings.MIN_MINUTES_FLOOR:
         # Gemini fills an unstated minimum with 0, which let 97-minute cameos top the shortlist
         c.min_minutes = settings.MIN_MINUTES_FLOOR
@@ -59,6 +68,10 @@ async def parse_request(state: Dict) -> Dict:
     summary = f"Parsed request: {c.position}"
     if c.tactical_system:
         summary += f" for {c.tactical_system}"
+    if c.level != "any":
+        summary += f", level {c.level}"
+    if c.experience != "any":
+        summary += f", {c.experience}"
     if c.min_age:
         summary += f", age >= {c.min_age}"
     if c.max_age:
@@ -136,6 +149,26 @@ def fallback_parse(request: str) -> SearchConstraints:
         if m:
             min_age = int(m.group(1) or m.group(2))
 
+    level = "any"
+    if re.search(r"world[- ]class|elite|best in the world|marquee|superstar|galactico|statement signing", req):
+        level = "world_class"
+    elif re.search(r"established|top[- ]level|champions league|top[- ]four|big[- ]club|ready[- ]made|proven", req):
+        level = "top_club"
+    elif re.search(r"\bregular\b|first[- ]team|starter|reliable|dependable", req):
+        level = "starter"
+    elif re.search(r"backup|back-up|rotation|depth|squad (?:player|filler)|cover\b|stopgap", req):
+        level = "squad"
+    experience = "any"
+    if re.search(r"experienc|seasoned|veteran|battle[- ]tested|proven|been there|established", req):
+        experience = "proven"
+    elif re.search(r"wonderkid|prospect|high ceiling|one for the future|youngster", req):
+        experience = "prospect"
+    price = "balanced"
+    if re.search(r"bargain|cheap|undervalued|hidden gem|moneyball|shoestring|value for money", req):
+        price = "value"
+    elif re.search(r"money no object|whatever it takes|best available", req) or level in ("world_class", "top_club"):
+        price = "quality_first"
+
     system = None
     if "slot" in req or "4-3-3" in req:
         system = "Arne Slot 4-3-3"
@@ -149,4 +182,5 @@ def fallback_parse(request: str) -> SearchConstraints:
     leagues = [key for name, key in _LEAGUES.items() if name in req]
 
     return SearchConstraints(position=position, tactical_system=system, budget_max_m=budget, budget_currency=currency,
-                             min_age=min_age, max_age=max_age, target_leagues=sorted(set(leagues)))
+                             min_age=min_age, max_age=max_age, target_leagues=sorted(set(leagues)),
+                             level=level, experience=experience, price_attitude=price)

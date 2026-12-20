@@ -19,6 +19,7 @@ import re
 import unicodedata
 from typing import Dict, List, Optional, Tuple
 
+from analysis.calibre import LEVEL_FLOOR, LEVEL_LABEL, calibre, meets_level
 from analysis.league_normalizer import apply_league_tax
 from analysis.tactical_fit import statistical_rating
 from config import settings
@@ -79,6 +80,17 @@ def _club_key(name: str) -> str:
     return " ".join(_CLUB_NOISE.sub(" ", re.sub(r"[^a-z0-9 ]", " ", s)).split())
 
 
+PROVEN_MINUTES = 1500      # "established / proven / experienced": a regular last season
+
+
+def stale_season(season: str) -> bool:
+    """True for stats older than last season ('2024-25' when the season now is 2026-27)."""
+    try:
+        return int(str(season)[:4]) < settings.UNDERSTAT_SEASON - 1
+    except ValueError:
+        return False
+
+
 def same_club(a: str, b: str) -> bool:
     """'Arsenal Football Club' and 'Arsenal' are the same club; 'Manchester City' and 'Manchester United' are not."""
     ka, kb = _club_key(a), _club_key(b)
@@ -135,6 +147,18 @@ async def check(p: ProposedCandidate, c: SearchConstraints) -> Tuple[Optional[Ca
         **_ea_fields(ea),
     )
     await attach_projection(cand, c)
+    if cand.calibre is None:
+        cand.calibre = calibre(None, None, value, age)
+    if not meets_level(cand.calibre, c.level):
+        shown = "unknown" if cand.calibre is None else f"{cand.calibre:.0f}"
+        return None, (f"level {shown} below {LEVEL_LABEL.get(c.level, c.level)} "
+                      f"(needs {LEVEL_FLOOR[c.level]:.0f}: club strength, value, minutes)")
+    if club and not same_club(club, cand.team) and stale_season(cand.season):
+        # The stats are from an older season (Understat down, an older cache): show his club now.
+        # Not for current-season stats, where Transfermarkt's club can be a loanee's parent club.
+        cand.team = club
+    if c.experience == "proven" and stats["minutes_played"] < PROVEN_MINUTES:
+        return None, f"only {stats['minutes_played']} minutes last season; not established (< {PROVEN_MINUTES})"
     return cand, ""
 
 
@@ -154,12 +178,26 @@ async def attach_projection(cand: Candidate, c: SearchConstraints) -> None:
         cand.positions = {k: round(float(v), 3) for k, v in sorted(shares.items(), key=lambda kv: -kv[1])}
     elif isinstance(row.get("tm_sub_position"), str):
         cand.positions = {row["tm_sub_position"]: 1.0}       # no lineup data: his listed position
-    proj = await asyncio.to_thread(service.project, row.to_frame().T, c.target_team)
+    cand.calibre = calibre(row.get("elo"), row.get("minutes"), cand.market_value_eur_m, cand.age)
+
+    def project_and_score():
+        # Defensive rates (tackles, aerials, clearances...) must be joined to both the projection and
+        # the reference, as the model's own search does: without them every stopper scored exactly 0.
+        proj = service.with_defensive(service.project(row.to_frame().T, c.target_team))
+        ref = service.with_defensive(service.in_latest_season(service.ps))
+        group = row.get("group")
+        fit = {k: round(float(role_scores(proj, prof, ref)[0]), 2)
+               for k, prof in ROLES.items() if group in prof.groups}
+        if c.role and c.role not in fit:
+            fit[c.role] = round(float(role_scores(proj, ROLES[c.role], ref)[0]), 2)
+        return proj, fit
+
+    proj, fit = await asyncio.to_thread(project_and_score)
     r = proj.iloc[0]
     cand.projection = projection_dict(r)
+    cand.role_fit = fit
     if c.role:
-        ref = service.in_latest_season(service.ps)
-        cand.role_score = round(float(role_scores(proj, ROLES[c.role], ref)[0]), 2)
+        cand.role_score = fit.get(c.role)
     if "forecast" not in cand.sources:
         cand.sources.append("forecast")
 

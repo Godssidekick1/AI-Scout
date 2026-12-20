@@ -26,7 +26,9 @@ class SearchConstraints(BaseModel):
     budget_max_m: Optional[float] = Field(default=None, description="Maximum transfer fee in millions, exactly as the "
                                           "user wrote it, in budget_currency; do not convert. Null if not stated.")
     budget_currency: Literal["EUR", "GBP", "USD"] = Field(default="EUR", description="Currency the budget was written "
-                                                          "in: euros/€ EUR, pounds/£ GBP, dollars/$ USD.")
+                                                          "in: euros/€ EUR, pounds/£/quid GBP, dollars/$ USD. "
+                                                          "Only from a symbol or word the request writes; a bare "
+                                                          "'10m' or '20 million' is EUR.")
     budget_stated: Optional[str] = Field(default=None, description="Leave null (filled in by code).")
     min_age: Optional[int] = Field(default=None, description="Minimum age in years ('over 28' means 29, '28 or older' "
                                    "means 28). Null if not stated.")
@@ -39,6 +41,25 @@ class SearchConstraints(BaseModel):
                                     "John Stones replacement is ball_playing_cb, a 'fox in the box' is poacher.")
     target_team: Optional[str] = Field(default=None, description="The club the player would join, if stated "
                                        "('for Man City'). Null if not stated.")
+    level: Literal["any", "squad", "starter", "top_club", "world_class"] = Field(
+        default="any", description="The calibre the request asks for, read from its wording and tone, not only "
+        "exact words. world_class: world class, elite, best in the world, top-tier, marquee, statement or "
+        "galactico signing, a superstar, ballon d'or level, 'the best money can buy'. top_club: established, "
+        "proven at the top level, Champions League standard, top-four quality, a big-club player, ready-made, "
+        "a leader for a title side. starter: a regular, first-team, a starter, reliable, solid, dependable. "
+        "squad: a backup, rotation, depth, squad filler, cover, a stopgap. any: no level stated, or a "
+        "prospect/bargain hunt (a 'hidden gem' is about price, not level).")
+    experience: Literal["any", "prospect", "proven"] = Field(
+        default="any", description="proven: experienced, seasoned, battle-tested, been there and done it, "
+        "veteran, a leader, an established name, plug-and-play. prospect: young, a wonderkid, high ceiling, "
+        "raw, one for the future, develop and sell. any otherwise. A hidden gem, an unknown or 'nobody's heard of "
+        "him' is about price and profile, not youth: any. Experience never sets min_age or max_age; only ages "
+        "the request states do.")
+    price_attitude: Literal["value", "balanced", "quality_first"] = Field(
+        default="balanced", description="How much price should matter in the ranking (the budget is always a "
+        "hard cap). value: bargain, cheap, undervalued, hidden gem, low risk, sell-on value, Moneyball, on a "
+        "shoestring. quality_first: money no object, whatever it takes, the best available, world class or "
+        "top_club level with a big budget, a marquee signing. balanced otherwise.")
 
 
 EmphasisKey = Literal["build_up", "chance_creation", "goal_threat", "shooting", "involvement",

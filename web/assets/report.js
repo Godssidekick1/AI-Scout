@@ -83,13 +83,10 @@ function render(r, run) {
     <div class="card section">
       <h2>How the score is made</h2>
       <div class="bars">
-        ${bar("Tactical fit · 30%", r.tactical_fit_score)}
-        ${bar("Output · 25%", r.statistical_rating)}
-        ${bar("Character · 20%", r.character_score * 10)}
-        ${bar("Value · 15%", r.financial_viability)}
-        ${bar("Fitness · 10%", (10 - r.injury_risk) * 10)}
+        ${scoreBars(r).join("")}
       </div>
       <div class="faint" style="font-size:12.5px">Tactical fit used ${Math.round((r.tactical_fit_coverage || 0) * 100)}% of its inputs.
+        ${r.calibre != null ? `Level ${Math.round(r.calibre)}/100 from club strength, age-adjusted value and minutes.` : ""}
         ${r.role_score != null ? `Role score ${r.role_score > 0 ? "+" : ""}${num(r.role_score, 2)} (0 is an average player in the role).` : ""}</div>
     </div>
     <div class="card section pitch-wrap">
@@ -196,4 +193,21 @@ function projection(r) {
       ${p.expected_minutes ? `Expected minutes: ${Math.round(p.expected_minutes).toLocaleString()}.` : ""}
       The model beats “same as last season” by 16% on held-out seasons.</div>
   </div>`;
+}
+
+// The weights behind the overall score: they change with the brief (a "world class, money no object"
+// brief puts level first and price at zero). Older saved reports have none: the original fixed split.
+function scoreBars(r) {
+  const w = r.score_weights && Object.keys(r.score_weights).length ? r.score_weights
+    : { tactical: 0.30, statistical: 0.25, character: 0.20, financial: 0.15, fitness: 0.10 };
+  const parts = [
+    ["tactical", "Tactical fit", r.tactical_fit_score],
+    ["statistical", "Output", r.statistical_rating],
+    ["level", "Level", r.calibre],
+    ["character", "Character", r.character_score * 10],
+    ["financial", "Value for money", r.financial_viability],
+    ["fitness", "Fitness and age", Math.max((10 - r.injury_risk) * 10 - 8 * Math.max(0, (r.age || 0) - 32), 0)],
+  ];
+  return parts.filter(([k]) => (w[k] || 0) > 0)
+    .map(([k, label, v]) => bar(`${label} · ${Math.round(w[k] * 100)}%`, v ?? 0));
 }

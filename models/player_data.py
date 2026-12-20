@@ -69,3 +69,7 @@ class Candidate(BaseModel):
     value_gap: Optional[float] = None                             # 0.5 = output suggests worth 50% more than price
     # Where he actually started over the last two seasons: {Transfermarkt position: share of starts}.
     positions: Dict[str, float] = Field(default_factory=dict)
+    # Level, 0-100 (analysis.calibre: club strength, age-adjusted value, minutes).
+    calibre: Optional[float] = None
+    # Role score for every role of his position group, e.g. {"ball_playing_cb": 0.46, "stopper_cb": 0.3}.
+    role_fit: Dict[str, float] = Field(default_factory=dict)
