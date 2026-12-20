@@ -42,6 +42,7 @@ def _plain(text: str) -> str:
     return "".join(c for c in t if not unicodedata.combining(c)).strip()
 
 
+_LOADED: Dict[str, object] = {}      # the process's loaded service: {"key": (path, mtime), "service": ...}
 STYLE_WEIGHT = 0.75     # ranking weight of style (cosine, -1..1) next to the output score (in SDs)
 
 
@@ -77,11 +78,22 @@ class ForecastService:
 
     @staticmethod
     def load(path: Optional[Path] = None) -> Optional["ForecastService"]:
+        """The saved service, kept in memory for the life of the process (reloaded only when the file
+        changes). Unpickling it for every run, and rebuilding its defensive table (~18 s) each time,
+        made every live search pay ~20 s before the agent's first tool call."""
         path = path or artifact_path()
         if not path.exists():
             return None
-        with open(path, "rb") as f:
-            return pickle.load(f)
+        key = (str(path), path.stat().st_mtime)
+        if _LOADED.get("key") != key:
+            with open(path, "rb") as f:
+                _LOADED.update(key=key, service=pickle.load(f))
+        return _LOADED["service"]
+
+    def warm(self) -> None:
+        """Build what the first search would otherwise wait for (the server calls this at start)."""
+        self.defensive_profile()
+        self.current()
 
     # ── helpers ───────────────────────────────────────────────
     @property

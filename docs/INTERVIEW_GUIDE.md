@@ -32,7 +32,7 @@ Three ideas to land in any answer:
   scoring are fixed steps, so they are cheap, fast and testable.
 - **Measured, not hoped.** The forecast model beat baselines in a rolling backtest (15.8% lower error
   than "same as last season"; 21% for players who changed club). The pipeline has evals for parsing,
-  hallucination (acceptance rate) and brief obedience, and 166 offline tests.
+  hallucination (acceptance rate) and brief obedience, and 168 offline tests.
 
 ---
 
@@ -231,7 +231,7 @@ prints it as a Mermaid diagram.
 | `evals/run_evals.py` | Parse suite (16 golden queries, one a prompt injection) and pipeline suite (schema_valid, unique_rate, constraint_pass, acceptance_rate, latency, tokens, cost), optional LLM-as-judge. |
 | `evals/brief_eval.py` | Hand-written briefs (43 now; 40 at the last recorded run): **reading** failures (misunderstood) vs **results** failures (broke the brief as read). Last report: 38 of 40 fully correct; reading 178/178; results 159/161. |
 | `evals/hidden_gem_backtest.py` | Refits as of past seasons and checks whether the model's picks broke out, against "last season's best" and "most expensive". |
-| `tests/` | 166 offline tests (fake Gemini, fictional fixtures, synthetic leagues). `test_live_fixes.py` holds a regression test for every live bug in section 10. CI runs them on every push. |
+| `tests/` | 168 offline tests (fake Gemini, fictional fixtures, synthetic leagues). `test_live_fixes.py` holds a regression test for every live bug in section 10. CI runs them on every push. |
 
 ---
 
@@ -431,7 +431,25 @@ Tell these in STAR form (situation, task, action, result). Each has a regression
 - The launcher hung setting the Worker secret: Windows decoded wrangler's emoji output as cp1252;
   subprocess output now decoded as UTF-8.
 - Health checks stalled for ~10 s during the verifier: CPU-heavy projections contend for the GIL with
-  the event loop. **Not fixed yet** (see section 14).
+  the event loop. Fixed by war story 11 (the projections now take seconds, not minutes).
+
+### 11. "It's so slow": a search took 2.5 to 5 minutes
+- **Measure first.** I watched the live server instead of guessing: no connections to Gemini for
+  minutes and three CPU cores flat out, so it wasn't the LLM. Then cProfile on the verifier: one
+  player's check took 36 s, ten took 271 s, and **21.5 of every 22 seconds** were in one function,
+  `history_features`.
+- **Cause**: to project one player it grouped and sorted the entire ten-season history of every
+  player. The function was written for training, where every player is needed; at run time it ran
+  once per checked player and once per role search, in ten threads fighting over the GIL.
+- **Second cause**: the server unpickled the model for every search and rebuilt its 18 s defensive
+  table each time, because the cache lived on a fresh object.
+- **Fix**: filter the history to the players asked about (identical output, with a test proving it);
+  keep the loaded model in memory per process, reloaded only when the file changes; warm the model
+  and the data-source checks when the server starts.
+- **Result**: ten checks 271 s -> 9 s; a role search 20+ s -> 3 s; a brand-new brief end to end in
+  49 s (parse 6, agent 21, verifier 7, checks 12, reports 3), with the same shortlist.
+- **Lesson**: a function's cost depends on how it's called. Code that's fine in an offline build can
+  be quadratic in a live loop; profile the real path before optimising.
 
 ---
 
@@ -457,7 +475,7 @@ Tell these in STAR form (situation, task, action, result). Each has a regression
 
 ## 12. Testing and evals
 
-- **166 offline tests**, no keys: fictional Understat fixtures, a fake Transfermarkt, fake Gemini,
+- **168 offline tests**, no keys: fictional Understat fixtures, a fake Transfermarkt, fake Gemini,
   synthetic leagues with known true parameters. CI on every push (`.github/workflows/ci.yml`).
 - Highlights:
   - A made-up name is rejected and the finder retries with that feedback; the loop stops at the cap.
@@ -553,14 +571,15 @@ Say each in about 30 seconds.
 24. *How would you scale it?* Move the Python server to a paid container, a queue for runs, a shared
    cache (Redis) instead of SQLite, a paid Gemini tier so runs can go in parallel, and precompute
    projections so the verifier isn't CPU-bound.
-25. *What was the hardest bug?* The cheap-veterans ranking, because nothing errored: five small causes
+25. *How did you speed it up?* I measured before touching anything: the server was making no Gemini calls and burning three cores, and a profile showed one training-time function regrouping the whole ten-season history for every player checked. Filtering to the players asked about and keeping the model in memory took a search from minutes to about 50 seconds, with identical results.
+26. *What was the hardest bug?* The cheap-veterans ranking, because nothing errored: five small causes
    (missing data join, weights, schema gap, prompt, wrong metric) combined into a plausible-looking but
    wrong list. I found it by printing every score, not just the top name.
-26. *How did you test "better than a human scout"?* Honestly: by comparing the output on concrete
+27. *How did you test "better than a human scout"?* Honestly: by comparing the output on concrete
    briefs with a list I'd pick myself, and iterating until it matched or beat it (the Brighton winger
    list found players I couldn't have named). It's a manual check; the automated evals cover parsing,
    obedience and hallucination.
-27. *Which parts did you write, and which with AI help?* Answer this yourself, honestly. A good frame:
+28. *Which parts did you write, and which with AI help?* Answer this yourself, honestly. A good frame:
    "I used an AI coding assistant as a pair programmer. I set the requirements and constraints, chose
    the architecture, reviewed every change, ran and judged every live test, and I can explain and
    defend every line." Then prove it by walking through any file in section 5.
@@ -573,9 +592,8 @@ Say each in about 30 seconds.
   dataset snapshot (no injuries, so injury risk is a default for everyone); goalkeepers not modelled.
 - **Calibre**: favours strong clubs; per-league Elo; floors set by hand.
 - **Scoring**: three hand-set weight sets; value for money still attacking-only.
-- **Speed**: a run takes 1.5 to 2.5 minutes; the verifier's projections are CPU-bound and starve the
-  event loop. Fix: batch projections in one process, precompute per-player projections, stream
-  progress per player.
+- **Speed**: about 50 s a search now, most of it Gemini (the agent's turns, the news reads). Next:
+  batch the news reads into one call, and stream progress per player.
 - **Hosting**: depends on my PC being on.
 - **Next**: fit the calibre floors and weights from data; defensive value for money; injury data from a
   free source; event data for expected threat; leagues beyond the big five once something can verify
@@ -585,7 +603,7 @@ Say each in about 30 seconds.
 
 ## 15. Before the interview
 
-- [ ] `.\venv\Scripts\python.exe -m pytest -q` and note the count (166 today).
+- [ ] `.\venv\Scripts\python.exe -m pytest -q` and note the count (168 today).
 - [ ] `.\venv\Scripts\python.exe main.py --graph` and look at the graph.
 - [ ] Read `agents/scout_workflow.py`, `agents/verifier.py` and `analysis/calibre.py` end to end.
 - [ ] Run the Chelsea brief live and be able to explain why each of the top five is there (open a

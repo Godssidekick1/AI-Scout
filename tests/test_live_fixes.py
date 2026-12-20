@@ -423,3 +423,29 @@ def test_value_briefs_mark_down_players_past_27():
     from agents.report_writer import fitness
     assert fitness(2, 31) == 80 and fitness(2, 31, 27) == 80 - 8 * 4
     assert fitness(2, 35) == 80 - 24
+
+
+def test_history_features_for_a_few_players_match_the_full_computation():
+    # Speed fix: projecting one player grouped the whole history (~21 s a player on the real data).
+    from forecast.build import load_synthetic
+    from forecast.model import history_features
+    ps, _, _ = load_synthetic()
+    rows = ps.groupby("us_id").tail(1)
+    few = rows.head(3)
+    full = history_features(ps, rows).loc[few.index]
+    part = history_features(ps, few)
+    assert full.round(9).equals(part.round(9))
+
+
+def test_the_saved_model_is_loaded_once_per_process(tmp_path, monkeypatch):
+    import pickle
+    from forecast import service as svc
+    path = tmp_path / "service.pkl"
+    path.write_bytes(pickle.dumps({"v": 1}))
+    monkeypatch.setattr(svc, "_LOADED", {})
+    first = svc.ForecastService.load(path)
+    assert svc.ForecastService.load(path) is first             # same object: no second unpickle
+    import os, time
+    path.write_bytes(pickle.dumps({"v": 2}))
+    os.utime(path, (time.time() + 5, time.time() + 5))
+    assert svc.ForecastService.load(path) == {"v": 2}         # a rebuilt model is picked up

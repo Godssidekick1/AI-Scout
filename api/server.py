@@ -24,6 +24,7 @@ import json
 import logging
 import os
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import AsyncIterator, Dict
@@ -188,7 +189,29 @@ def main(argv=None) -> None:
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.WARNING, format="%(asctime)s | %(name)-25s | %(levelname)-7s | %(message)s")
     print(f"AI Scout: http://{args.host}:{args.port}")
+    threading.Thread(target=warm_up, daemon=True).start()
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+
+
+def warm_up() -> None:
+    """Load the model and its tables, and find out which data sources are up, before the first
+    visitor: otherwise the first search waits ~30 s for work that is the same for every search."""
+    t = time.perf_counter()
+    try:
+        from core.context import start_context
+        from forecast.service import ForecastService
+        service = ForecastService.load()
+        if service is not None:
+            service.warm()
+
+        async def sources():
+            start_context()
+            from core.context import get_context
+            await get_context().find_player("warm up")
+        asyncio.run(sources())
+        print(f"Warmed up in {time.perf_counter() - t:.0f} s: searches start at full speed.")
+    except Exception as e:  # noqa: BLE001 - warming is an optimisation; searches still work without it
+        logger.warning("warm-up failed (searches will just start slower): %s", e)
 
 
 if __name__ == "__main__":

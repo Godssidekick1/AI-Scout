@@ -48,6 +48,9 @@ TERM_OF = {"league": "league", "team_elo_per_100": "team", "team_style_change": 
 def history_features(ps: pd.DataFrame, pairs: pd.DataFrame, decay: float = DECAY) -> pd.DataFrame:
     """For each pair (player, season t): recency-weighted sums over seasons <= t, and
     a minutes-weighted trend over the last three seasons, per metric."""
+    # Only the players asked about: grouping and sorting the whole history for one player's projection
+    # took ~21 s, once per player the verifier checked and once per role search.
+    ps = ps[ps["us_id"].isin(set(pairs["us_id"]))]
     by_player = {pid: g.sort_values("season") for pid, g in ps.groupby("us_id")}
     out = {f"sw": [], **{f"swx_{m}": [] for m in METRICS}, **{f"trend_{m}": [] for m in METRICS}}
     for pid, t in zip(pairs["us_id"], pairs["season"]):
