@@ -100,3 +100,39 @@ def add_team_rank(df: pd.DataFrame, service) -> pd.DataFrame:
     df["best_gi_rank"] = [min((s["gi_rank"] for s in counting_seasons(recent(service, u))), default=99)
                           for u in df["us_id"]]
     return df
+
+
+# ── at the buying club: would he be one of their main threats? ──
+TARGET_MIN_MINUTES = 900
+
+
+def target_board(service, team: str) -> Optional[pd.DataFrame]:
+    """The buying club's players last season (900+ minutes), by xG + xA per 90, best first."""
+    row = service._team_row(team)
+    if row is None:
+        return None
+    ps = service.in_latest_season(service.ps)
+    sq = ps[(ps["team"] == row["team"]) & (ps["league"] == row["league"]) & (ps["minutes"] >= TARGET_MIN_MINUTES)]
+    sq = sq.assign(gi=sq["npxG_p90"].fillna(0) + sq["xA_p90"].fillna(0))
+    return sq.sort_values("gi", ascending=False)[["us_id", "name", "team", "gi"]].reset_index(drop=True)
+
+
+def target_rank(board: pd.DataFrame, gi_p90: float, us_id=None) -> int:
+    """Where his projected xG + xA per 90 at the buying club would rank among its players (1 = best)."""
+    others = board[board["us_id"] != us_id] if us_id is not None else board
+    return 1 + int((others["gi"] > gi_p90).sum())
+
+
+def target_bar(board: pd.DataFrame, role: str) -> Optional[float]:
+    """The projected xG + xA per 90 he must beat: the club's Nth-best player (N = 2 talisman, 4 key player)."""
+    n = ROLE_RANK.get(role)
+    if n is None or board is None or len(board) < n:
+        return None
+    return float(board["gi"].iloc[n - 1])
+
+
+def target_reason(board: pd.DataFrame, role: str, gi_p90: float, team: str) -> str:
+    n = ROLE_RANK[role]
+    ahead = ", ".join(f"{r.name} {r.gi:.2f}" for r in board.head(n).itertuples())
+    return (f"projected {gi_p90:.2f} xG + xA per 90 at {team}: would not be in their top {n} "
+            f"({ahead})")

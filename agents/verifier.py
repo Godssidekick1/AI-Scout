@@ -21,8 +21,8 @@ import re
 import unicodedata
 from typing import Dict, List, Optional, Tuple
 
-from analysis.standing import (REGULAR, counting_seasons, established, meets_team_role, recent,
-                               short_season_note, team_role_reason)
+from analysis.standing import (REGULAR, ROLE_RANK, counting_seasons, established, meets_team_role, recent,
+                               short_season_note, target_board, target_rank, target_reason, team_role_reason)
 from data_sources.availability import risk_from
 from analysis.calibre import LEVEL_FLOOR, LEVEL_LABEL, calibre, meets_level
 from analysis.league_normalizer import apply_league_tax
@@ -206,9 +206,14 @@ async def check(p: ProposedCandidate, c: SearchConstraints) -> Tuple[Optional[Ca
         return None, f"not established: {mins} league minutes over his last {len(seasons)} season(s)"
     if c.experience == "proven" and not seasons and stats["minutes_played"] < REGULAR:
         return None, f"not established: {stats['minutes_played']} league minutes last season"
-    fit_role = meets_team_role(seasons, c.team_role)
-    if fit_role is False:
-        return None, team_role_reason(seasons, c.team_role)
+    if c.team_role in ROLE_RANK and c.team_role_club == "buying_club" and c.target_team:
+        refused = await buying_club_role(cand, c)
+        if refused:
+            return None, refused
+    else:
+        fit_role = meets_team_role(seasons, c.team_role)
+        if fit_role is False:
+            return None, team_role_reason(seasons, c.team_role)
     note = short_season_note(seasons)
     if note:
         cand.notes.append(note)
@@ -280,6 +285,25 @@ def profile_checks(c: SearchConstraints, market: Dict) -> Tuple[str, List[str]]:
         elif caps < CAPPED:
             return f"{caps} international caps, not an established international", notes
     return "", notes
+
+
+async def buying_club_role(cand: Candidate, c: SearchConstraints) -> str:
+    """'The star of Villa': his projected xG + xA per 90 at the buying club must rank in its top 2 (top 4 for
+    a key player) against its players last season. Empty string when he would, or when it can't be told."""
+    service = await get_context().forecast()
+    proj = cand.projection or {}
+    if service is None or "pred_npxG" not in proj:
+        return ""
+    board = target_board(service, c.target_team)
+    if board is None or board.empty:
+        return ""
+    gi = proj["pred_npxG"] + proj.get("pred_xA", 0)
+    row = service.find(cand.name, cand.team)
+    rank = target_rank(board, gi, row["us_id"] if row is not None else None)
+    if rank > ROLE_RANK[c.team_role]:
+        return target_reason(board, c.team_role, gi, board["team"].iloc[0])
+    cand.team_rank = rank
+    return ""
 
 
 async def standing_of(name: str, team: str) -> list:

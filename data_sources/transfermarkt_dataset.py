@@ -30,6 +30,11 @@ COLUMNS = ["name", "date_of_birth", "current_club_name", "current_club_domestic_
            "foot", "height_in_cm", "country_of_citizenship", "international_caps"]
 
 
+def _plain(s: str) -> str:
+    import unicodedata
+    return unicodedata.normalize("NFKD", str(s)).encode("ascii", "ignore").decode().lower()
+
+
 def known(v):
     """The value, or None for a missing one (NaN, empty, 0 height)."""
     if v is None or v != v or v == "" or v == 0:
@@ -76,7 +81,9 @@ class DatasetProfiles:
                today: Optional[date] = None) -> Optional[Dict]:
         best, best_score = None, 0
         short, short_score = None, 0       # a shorter form of the name at the same club
+        surname_hits = []                  # same surname at the same club ("Mathis Cherki" is "Rayan Cherki")
         teams = [t.strip().lower() for t in (team or "").split(",") if t.strip()]
+        last = _plain(name).split()[-1] if _plain(name).split() else ""
         for r in self.rows:
             n = str(r["name"]).lower()
             score = fuzz.token_sort_ratio(name.lower(), n)
@@ -86,12 +93,16 @@ class DatasetProfiles:
                 subset = fuzz.token_set_ratio(name.lower(), n)
                 if subset >= 95 and subset > short_score:
                     short, short_score = r, subset
+                if len(last) >= 4 and _plain(n).split()[-1:] == [last]:
+                    surname_hits.append(r)
             if score > best_score:
                 best, best_score = r, score
         if best is None or best_score < min_score:
             # "Pape Sarr" is "Pape Matar Sarr", "Beraldo" is "Lucas Beraldo": accept a name that is
             # contained in the other only when the club matches too.
             best = short
+        if best is None and len(surname_hits) == 1:
+            best = surname_hits[0]         # unique surname at his club: a different first name in each source
         if best is None and self.others:
             # A player on loan in the big five can be registered elsewhere (Cancelo: Al-Hilal, playing
             # for Barcelona). Accept those only on a near-exact name, to avoid namesakes.

@@ -32,6 +32,8 @@ Give the budget as the user wrote it, in millions, with its currency (do not con
 Supported leagues: premier_league, la_liga, bundesliga, serie_a, ligue_1.
 Pick the role profile closest to what the request describes; set target_team only if a buying club is named,
 using the club's full name ("Man City" -> Manchester City, "Spurs" -> Tottenham Hotspur, "Villa" -> Aston Villa).
+"The club" or "the team" in a brief that names a buying club is the buying club ("the 10 of the club" for a
+Villa brief means Villa's 10); "his club" is the club he plays for now.
 A coach named anywhere ("for Arteta", "under Xabi", "Slot's side") is the tactical_system, even without a formation."""
 
 
@@ -69,6 +71,8 @@ async def parse_request(state: Dict) -> Dict:
     c = to_euros(constraints)
     if c.target_team:
         c.target_team = CLUB_ALIASES.get(c.target_team.lower().strip(), c.target_team)
+    if c.team_role == "any" or not c.target_team:
+        c.team_role_club = "his_club"               # "the star of the buying club" needs a buying club
     if c.min_age and c.max_age and c.min_age > c.max_age:
         c.min_age, c.max_age = c.max_age, c.min_age
     if c.level in ("world_class", "top_club") and c.price_attitude == "balanced":
@@ -88,7 +92,8 @@ async def parse_request(state: Dict) -> Dict:
     if c.experience != "any":
         summary += f", {c.experience}"
     if c.team_role != "any":
-        summary += f", {c.team_role.replace('_', ' ')} at his club"
+        where = c.target_team if c.team_role_club == "buying_club" else "his club"
+        summary += f", {c.team_role.replace('_', ' ')} at {where}"
     extras = [f"{c.foot}-footed" if c.foot != "any" else "", f"{c.min_height_cm} cm+" if c.min_height_cm else "",
               "/".join(c.nationalities), {"expiring": "contract running down", "gettable": "gettable"}.get(c.contract, ""),
               "durable" if c.durability == "durable" else "", "international" if c.international == "capped" else ""]
@@ -206,6 +211,7 @@ def fallback_parse(request: str) -> SearchConstraints:
         team_role = "talisman"
     elif re.search(r"key (?:player|man|attacker)|important player|big part of|one of their best", req):
         team_role = "key_player"
+    role_club = "his_club" if re.search(r"\bhis (?:club|team|side)\b|at a .*(?:club|side)", req) else "buying_club"
     foot = ("both" if re.search(r"two[- ]footed|both feet|ambipedal", req) else
             "left" if re.search(r"left[- ]foot|leftie|lefty|left footer", req) else
             "right" if re.search(r"right[- ]foot|right footer", req) else "any")
@@ -249,6 +255,6 @@ def fallback_parse(request: str) -> SearchConstraints:
 
     return SearchConstraints(position=position, tactical_system=system, budget_max_m=budget, budget_currency=currency,
                              min_age=min_age, max_age=max_age, target_leagues=sorted(set(leagues)),
-                             level=level, experience=experience, price_attitude=price, team_role=team_role,
+                             level=level, experience=experience, price_attitude=price, team_role=team_role, team_role_club=role_club,
                              foot=foot, min_height_cm=height, nationalities=nations, contract=contract,
                              durability=durability, international=international)

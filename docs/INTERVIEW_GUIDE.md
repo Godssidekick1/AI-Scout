@@ -487,6 +487,10 @@ Tell these in STAR form (situation, task, action, result). Each has a regression
   short season after a regular one passes with a note in the report. A new `team_role` field
   (talisman / key player) is checked against his rank at his own club for xG + xA: talisman = top 2.
   Foden was 4th at City in both seasons; Saka, Salah, Yamal, Vinicius, Mbeumo and Rogers were 1st or 2nd.
+  Follow-up from the user: "the 10 of the club" meant *Villa's* 10, not his current club's. So
+  `team_role_club` says which club: for the buying club, his projected xG + xA per 90 **at Villa** must
+  beat Villa's 2nd-best player last season (Rogers, 0.40; Watkins leads on 0.67). The forecast model
+  already projects every candidate at the buying club, so this is a comparison, not a new model.
   "Willing to leave" became a note showing his contract end, not a filter, because no data says
   whether someone wants to move. A hard filter there removed everyone except Salah.
 - **Result**: Raphinha (GO, 81.6), Salah, Gakpo, then players who are the main threat at their club.

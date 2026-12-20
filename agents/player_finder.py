@@ -27,7 +27,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, System
 from langchain_core.tools import StructuredTool
 from pydantic import BaseModel, Field
 
-from analysis.standing import ROLE_LABEL, ROLE_RANK, add_team_rank
+from analysis.standing import ROLE_LABEL, ROLE_RANK, add_team_rank, target_bar, target_board
 from analysis.calibre import LEVEL_FLOOR, calibre
 from config import settings
 from core import llm
@@ -198,17 +198,24 @@ def rank_for_level(df, min_level: Optional[str], limit: int):
     return df.assign(_rank=order).sort_values("_rank", ascending=False).drop(columns="_rank").head(limit)
 
 
-def keep_team_role(df, service, team_role: Optional[str]):
-    """Only players who are a main man at their club when the brief asks (analysis.standing)."""
+def keep_team_role(df, service, team_role: Optional[str], buying_club: Optional[str] = None):
+    """Only players who are a main man at their club when the brief asks (analysis.standing), or, with
+    buying_club, who are projected to be one of that club's top threats there."""
     if df is None or df.empty or team_role not in ROLE_RANK:
         return df
+    if buying_club:
+        board = target_board(service, buying_club)
+        bar = target_bar(board, team_role)
+        if bar is None or "pred_npxG" not in df:
+            return df
+        return df[df["pred_npxG"].fillna(0) + df["pred_xA"].fillna(0) > bar]
     df = add_team_rank(df, service)
     return df[df["best_gi_rank"] <= ROLE_RANK[team_role]]
 
 
 def build_tools(service=None, target_team: Optional[str] = None,
                 brief_level: Optional[str] = None, brief_position: Optional[str] = None,
-                team_role: Optional[str] = None) -> List[StructuredTool]:
+                team_role: Optional[str] = None, role_club: Optional[str] = None) -> List[StructuredTool]:
     """brief_level / brief_position: what the brief asked for; the role search applies them even when the
     agent forgets (a 'winger' search no longer returns central midfielders who share the role's group)."""
     from agents.verifier import fine_positions
@@ -243,7 +250,7 @@ def build_tools(service=None, target_team: Optional[str] = None,
                                      max_value_m * 1e6 if max_value_m else None, settings.MIN_MINUTES_FLOOR,
                                      leagues or None, min_age=min_age, age_on=date.today(),
                                      sub_positions=wanted_positions, min_position_share=0.3)
-        df = keep_team_role(df, service, team_role)
+        df = keep_team_role(df, service, team_role, role_club)
         df = rank_for_level(add_calibre(df, service), min_level, limit) if min_level else \
             (df.head(limit) if df is not None else df)
         if df is None or df.empty:
@@ -334,7 +341,12 @@ def forecast_help(c: SearchConstraints, style: Optional[Dict] = None) -> str:
         extra.append("Experience asked: established regulars over the last two seasons (1500+ minutes last "
                      "season, or 2400 over two), not breakthrough players. An injury-hit last season after a "
                      "regular one still counts.")
-    if c.team_role in ROLE_LABEL:
+    if c.team_role in ROLE_LABEL and c.team_role_club == "buying_club" and c.target_team:
+        n = 2 if c.team_role == "talisman" else 4
+        extra.append(f"Team role asked: he must become one of {c.target_team}'s top {n} attacking threats: his "
+                     f"projected xG + xA per 90 at {c.target_team} must beat their {n}th-best player. "
+                     "find_role_candidates already keeps only those.")
+    elif c.team_role in ROLE_LABEL:
         extra.append(f"Team role asked: {ROLE_LABEL[c.team_role]}. find_role_candidates already keeps only "
                      "those; do not propose rotation players or a club's 4th-choice attacker.")
     elif c.experience == "prospect":
@@ -346,7 +358,8 @@ def forecast_help(c: SearchConstraints, style: Optional[Dict] = None) -> str:
 
 async def run_agent(c: SearchConstraints, rejected: List[Dict], have: set) -> List[ProposedCandidate]:
     service = await get_context().forecast()
-    tools = build_tools(service, c.target_team, c.level, c.position, c.team_role)
+    tools = build_tools(service, c.target_team, c.level, c.position, c.team_role,
+                        c.target_team if c.team_role_club == "buying_club" else None)
     by_name = {t.name: t for t in tools}
     chat = llm.get_chat_model(settings.GEMINI_MODEL, temperature=0.3)
     model = chat.bind_tools(tools)
@@ -427,7 +440,7 @@ async def baseline_search(c: SearchConstraints, exclude: set) -> List[ProposedCa
                                      c.budget_max_m * 1e6 if c.budget_max_m else None, c.min_minutes,
                                      c.target_leagues or None, exclude, min_age=c.min_age, age_on=date.today(),
                                      sub_positions=fine_positions(c.position), min_position_share=0.3)
-        df = keep_team_role(df, service, c.team_role)
+        df = keep_team_role(df, service, c.team_role, c.target_team if c.team_role_club == "buying_club" else None)
         df = rank_for_level(add_calibre(df, service), level, n) if level else (df.head(n) if df is not None else df)
         if df is not None and not df.empty:
             return [ProposedCandidate(name=r["name"], team=r["team"],

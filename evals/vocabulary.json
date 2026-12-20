@@ -14,7 +14,8 @@
    "level": [
     "top_club",
     "world_class"
-   ]
+   ],
+   "team_role_club": "buying_club"
   }
  },
  {
@@ -35,7 +36,8 @@
   "expect": {
    "position_family": "forward",
    "team_role": "talisman",
-   "price_attitude": "quality_first"
+   "price_attitude": "quality_first",
+   "team_role_club": "buying_club"
   }
  },
  {
@@ -71,7 +73,8 @@
    "benchmark_player": "Salah",
    "team_role": "talisman",
    "budget_max_m": 100,
-   "target_team": "Liverpool"
+   "target_team": "Liverpool",
+   "team_role_club": "buying_club"
   }
  },
  {
@@ -146,7 +149,8 @@
     "talisman"
    ],
    "target_team": "Newcastle",
-   "budget_max_m": 45
+   "budget_max_m": 45,
+   "team_role_club": "his_club"
   }
  },
  {
@@ -174,7 +178,8 @@
    "team_role": [
     "talisman",
     "key_player"
-   ]
+   ],
+   "team_role_club": "his_club"
   }
  },
  {
@@ -220,7 +225,8 @@
    "role": "poacher",
    "team_role": "talisman",
    "max_age": 27,
-   "budget_max_m": 50
+   "budget_max_m": 50,
+   "team_role_club": "his_club"
   }
  },
  {
@@ -262,7 +268,8 @@
   "q": "a difference maker in the final third, the guy who wins matches on his own, at least 25 years old",
   "expect": {
    "team_role": "talisman",
-   "min_age": 25
+   "min_age": 25,
+   "team_role_club": "his_club"
   }
  },
  {
@@ -299,7 +306,8 @@
     "la_liga"
    ],
    "budget_currency": "GBP",
-   "budget_max_m": 60
+   "budget_max_m": 60,
+   "team_role_club": "his_club"
   }
  },
  {
@@ -365,7 +373,8 @@
   "q": "a star winger who carries his team, the first name on the teamsheet, from a mid-table side, 50m",
   "expect": {
    "team_role": "talisman",
-   "budget_max_m": 50
+   "budget_max_m": 50,
+   "team_role_club": "his_club"
   }
  },
  {
@@ -399,7 +408,8 @@
    ],
    "price_attitude": "value",
    "max_age": 23,
-   "target_team": "Brighton"
+   "target_team": "Brighton",
+   "team_role_club": "his_club"
   }
  },
  {
@@ -445,7 +455,8 @@
    "target_leagues": [
     "la_liga"
    ],
-   "budget_max_m": 55
+   "budget_max_m": 55,
+   "team_role_club": "his_club"
   }
  },
  {
@@ -518,7 +529,8 @@
    "target_leagues": [
     "premier_league"
    ],
-   "budget_max_m": 40
+   "budget_max_m": 40,
+   "team_role_club": "his_club"
   }
  },
  {
@@ -567,7 +579,8 @@
     "key_player"
    ],
    "max_age": 22,
-   "tactical_system_has": "slot"
+   "tactical_system_has": "slot",
+   "team_role_club": "his_club"
   }
  },
  {
@@ -590,6 +603,14 @@
     "top_club",
     "world_class"
    ]
+  }
+ },
+ {
+  "q": "Aston Villa need a winger who becomes the star of the side straight away, 60m",
+  "expect": {
+   "target_team": "Aston Villa",
+   "team_role": "talisman",
+   "team_role_club": "buying_club"
   }
  }
 ]

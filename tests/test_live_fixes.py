@@ -136,7 +136,8 @@ CSV = ("name,date_of_birth,current_club_name,current_club_domestic_competition_i
        "Aaron Swift,2003-03-01 00:00:00,North City FC,GB1,55000000,2028-06-30 00:00:00,Agency X,Right Winger,2026\n"
        "Old Retired,1980-01-01 00:00:00,Somewhere,GB1,100000,,,Centre-Forward,2015\n"
        "Far Away,2001-01-01 00:00:00,Porto,PO1,9000000,,,Right Winger,2026\n"
-       "Pape Matar Sarr,2002-09-14 00:00:00,Tottenham Hotspur,GB1,30000000,2030-06-30 00:00:00,,Central Midfield,2026\n")
+       "Pape Matar Sarr,2002-09-14 00:00:00,Tottenham Hotspur,GB1,30000000,2030-06-30 00:00:00,,Central Midfield,2026\n"
+       "Rayan Cherki,2003-08-17 00:00:00,Manchester City,GB1,90000000,2030-06-30 00:00:00,,Attacking Midfield,2026\n")
 
 
 @pytest.fixture
@@ -172,6 +173,14 @@ def test_dataset_lookup_accepts_a_shorter_name_at_the_same_club(tm_dataset):
     assert profiles.lookup("Pape Sarr", "Tottenham")["market_value_eur"] == 30.0
     assert profiles.lookup("Pape Sarr") is None                   # no club, no guess
     assert profiles.lookup("Pape Sarr", "North City") is None     # wrong club, no guess
+
+
+def test_dataset_lookup_accepts_another_first_name_at_the_same_club(tm_dataset):
+    # Understat lists "Mathis Cherki", Transfermarkt "Rayan Cherki": his value went missing, a fee was
+    # estimated over the budget, and a 79.8 player got a NO-GO.
+    profiles = DatasetProfiles.load(tm_dataset)
+    assert profiles.lookup("Mathis Cherki", "Manchester City")["market_value_eur"] == 90.0
+    assert profiles.lookup("Mathis Cherki") is None
 
 
 def test_market_profile_falls_back_to_dataset(tm_dataset, monkeypatch):
@@ -600,3 +609,21 @@ def test_named_system_wins_over_club_style():
     named = SearchConstraints(position="winger", target_team="Liverpool", tactical_system="Arne Slot 4-3-3")
     assert asyncio.run(target_style(named)) is None
     assert asyncio.run(target_style(SearchConstraints(position="winger"))) is None
+
+
+def test_star_of_the_buying_club_is_judged_by_projection_there():
+    import pandas as pd
+    from analysis.standing import target_bar, target_rank, target_reason
+    villa = pd.DataFrame({"us_id": [1, 2, 3, 4], "name": ["Watkins", "Rogers", "Buendia", "McGinn"],
+                          "team": ["Aston Villa"] * 4, "gi": [0.67, 0.40, 0.38, 0.32]})
+    assert target_bar(villa, "talisman") == 0.40 and target_bar(villa, "key_player") == 0.32
+    assert target_rank(villa, 0.65) == 2                    # Raphinha at Villa: behind Watkins only
+    assert target_rank(villa, 0.35) == 4
+    assert target_rank(villa, 0.45, us_id=2) == 2           # a Villa player isn't compared with himself
+    assert "would not be in their top 2 (Watkins 0.67, Rogers 0.40)" in target_reason(villa, "talisman", 0.35, "Aston Villa")
+
+
+def test_star_wording_names_the_club():
+    from agents.request_parser import fallback_parse
+    assert fallback_parse("a winger for villa, the best goal threat of the team").team_role_club == "buying_club"
+    assert fallback_parse("a winger, the star of his team").team_role_club == "his_club"

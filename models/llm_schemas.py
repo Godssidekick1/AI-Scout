@@ -66,6 +66,16 @@ class SearchConstraints(BaseModel):
         "standout, leads the line for them. key_player: an important or key player, a big part of their attack, "
         "among their main attackers, one of their best players, a regular contributor. any: not stated. Only "
         "for attacking players (goals and assists); a defender leader is not a talisman.")
+    team_role_club: Literal["his_club", "buying_club"] = Field(
+        default="his_club", description="Which club team_role is about. buying_club: he should become a main "
+        "man at the club he joins: 'the 10 of the club', 'the best goal threat of the team', 'the star of "
+        "Villa', 'our main man', 'lead our attack', 'become their talisman', when 'the club' or 'the team' "
+        "is the buying club named in the brief. Rule: when the brief names a buying club (target_team) and "
+        "says 'the club', 'the team' or 'the side' without 'his', it means the buying club, even with words "
+        "like 'remaining' or 'staying' ('should be the 10 of the club while remaining the best goal threat "
+        "of the team' -> buying_club). his_club: he already is the main man where he plays now: "
+        "'the star at his club', 'top scorer for his team', 'carries his side', 'an unsettled star at a "
+        "Bundesliga club', 'the go-to goalscorer at a mid-table side'.")
     foot: Literal["any", "left", "right", "both"] = Field(
         default="any", description="Preferred foot if stated: left-footed, a leftie, natural left foot, a left "
         "footer -> left; right-footed -> right; two-footed, both feet, ambipedal -> both. An inverted winger or "
