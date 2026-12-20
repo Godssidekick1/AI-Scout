@@ -4,6 +4,10 @@ Step 4a: Background Checker (runs in parallel with the financial analyst)
 Per candidate, concurrently: Transfermarkt injury history (shared fetch with the
 verifier, so no extra request), news via Serper, and a cheap-model structured
 read of the news for character signals. Discipline comes from real card counts.
+
+When transfermarkt.com refuses (it answers 403), injury risk comes from availability instead:
+how often he was in the matchday squad over two seasons (data_sources/availability.py), plus
+his current status from Fantasy Premier League for Premier League players (data_sources/fpl.py).
 """
 
 import asyncio
@@ -13,6 +17,8 @@ from typing import Dict, List
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from config import settings
+from data_sources.availability import describe as describe_availability, risk_from
+from data_sources.fpl import describe as describe_fpl
 from core import llm
 from core.context import get_context
 from core.tracing import traced_node
@@ -47,12 +53,29 @@ async def check_one(cand: Dict):
     report = CharacterReport(player_id=cand["player_id"], player_name=cand["name"])
     errors: List[str] = []
 
-    market, news = await asyncio.gather(ctx.market_profile(cand["name"], cand.get("team")), ctx.news_summary(cand["name"]))
+    in_pl = cand.get("league") == "premier_league"
+    market, news, avail, fpl_row = await asyncio.gather(
+        ctx.market_profile(cand["name"], cand.get("team")), ctx.news_summary(cand["name"]),
+        ctx.availability(cand.get("tm_id")),
+        ctx.fpl_status(cand["name"], cand.get("team")) if in_pl else asyncio.sleep(0))
 
     injuries = (market or {}).get("injury_history") or []
-    if market is None or "injury_history" not in market:
+    if not injuries and avail:
+        # No injury pages (transfermarkt.com refuses): how often he was in the squad, from lineups.
+        report.sources.append("transfermarkt_lineups")
+        report.injury_history = describe_availability(avail)
+        report.injury_risk_score = risk_from(avail["seasons"], (fpl_row or {}).get("status"))
+    elif not injuries:
         errors.append("background_checker: no injury history (Transfermarkt site unavailable); "
                       f"injury risk left at the default {report.injury_risk_score}")
+    now = describe_fpl(fpl_row) if fpl_row else None
+    if now:
+        report.sources.append("fantasy_premier_league")
+        report.injury_history.insert(0, now)
+        rest = now.removeprefix("Now: ")
+        report.key_concerns.insert(0, rest[:1].upper() + rest[1:])
+        if not avail:
+            report.injury_risk_score = min(report.injury_risk_score + {"i": 2.5, "d": 1.0}.get(fpl_row["status"], 0), 10)
     if injuries:
         report.sources.append("transfermarkt")
         report.injury_history = [
@@ -74,7 +97,7 @@ async def check_one(cand: Dict):
                 report.discipline_issues = list(analysis.discipline_issues)
                 report.maturity_assessment = analysis.maturity_assessment
                 report.locker_room_presence = analysis.locker_room_presence
-                report.key_concerns = list(analysis.key_concerns)
+                report.key_concerns = report.key_concerns + list(analysis.key_concerns)
             except llm.LLMError as e:
                 errors.append(f"background_checker: news analysis failed for {cand['name']} ({e})")
 

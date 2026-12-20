@@ -27,6 +27,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, System
 from langchain_core.tools import StructuredTool
 from pydantic import BaseModel, Field
 
+from analysis.standing import ROLE_LABEL, ROLE_RANK, add_team_rank
 from analysis.calibre import LEVEL_FLOOR, calibre
 from config import settings
 from core import llm
@@ -197,8 +198,17 @@ def rank_for_level(df, min_level: Optional[str], limit: int):
     return df.assign(_rank=order).sort_values("_rank", ascending=False).drop(columns="_rank").head(limit)
 
 
+def keep_team_role(df, service, team_role: Optional[str]):
+    """Only players who are a main man at their club when the brief asks (analysis.standing)."""
+    if df is None or df.empty or team_role not in ROLE_RANK:
+        return df
+    df = add_team_rank(df, service)
+    return df[df["best_gi_rank"] <= ROLE_RANK[team_role]]
+
+
 def build_tools(service=None, target_team: Optional[str] = None,
-                brief_level: Optional[str] = None, brief_position: Optional[str] = None) -> List[StructuredTool]:
+                brief_level: Optional[str] = None, brief_position: Optional[str] = None,
+                team_role: Optional[str] = None) -> List[StructuredTool]:
     """brief_level / brief_position: what the brief asked for; the role search applies them even when the
     agent forgets (a 'winger' search no longer returns central midfielders who share the role's group)."""
     from agents.verifier import fine_positions
@@ -228,12 +238,14 @@ def build_tools(service=None, target_team: Optional[str] = None,
                                    max_age: Optional[int] = None, max_value_m: Optional[float] = None,
                                    leagues: Optional[List[str]] = None, limit: int = 12) -> str:
         min_level = min_level or brief_level
-        pool = 200 if min_level else limit
+        pool = 200 if min_level or team_role in ROLE_RANK else limit
         df = await asyncio.to_thread(service.candidates, role, pool, target_team, max_age,
                                      max_value_m * 1e6 if max_value_m else None, settings.MIN_MINUTES_FLOOR,
                                      leagues or None, min_age=min_age, age_on=date.today(),
                                      sub_positions=wanted_positions, min_position_share=0.3)
-        df = rank_for_level(add_calibre(df, service), min_level, limit)
+        df = keep_team_role(df, service, team_role)
+        df = rank_for_level(add_calibre(df, service), min_level, limit) if min_level else \
+            (df.head(limit) if df is not None else df)
         if df is None or df.empty:
             return "No players match. Loosen the filters (a lower min_level, or more leagues)."
         return tool_json([_forecast_row(r) for _, r in df.iterrows()])
@@ -279,6 +291,20 @@ async def find_players(state: Dict) -> Dict:
     have = {p["name"].lower() for p in state.get("candidates", [])}
     errors: List[str] = []
 
+    seeds = state.get("seed_players") or []
+    if seeds and not state.get("seeded"):
+        # A follow-up in the same chat: re-check the last shortlist against the tighter brief first; the
+        # agent only searches for new names if fewer than MIN_VERIFIED survive. Doesn't use an attempt.
+        emit({"type": "seed", "count": len(seeds)})
+        return {
+            "proposals": [ProposedCandidate(name=p["name"], team=p.get("team"),
+                                            reason="On the shortlist from the earlier brief").model_dump()
+                          for p in seeds],
+            "seeded": True,
+            "finder_attempts": attempt - 1,
+            "messages": [f"Re-checking the {len(seeds)} players from the earlier brief."],
+        }
+
     proposals: List[ProposedCandidate] = []
     mode = "baseline"
     if settings.has_gemini():
@@ -302,7 +328,12 @@ def forecast_help(c: SearchConstraints) -> str:
     intent = INTENT.get(c.price_attitude, INTENT["balanced"])
     extra = [LEVEL_HELP[c.level]] if c.level in LEVEL_HELP else []
     if c.experience == "proven":
-        extra.append("Experience asked: established regulars (1500+ minutes last season), not breakthrough players.")
+        extra.append("Experience asked: established regulars over the last two seasons (1500+ minutes last "
+                     "season, or 2400 over two), not breakthrough players. An injury-hit last season after a "
+                     "regular one still counts.")
+    if c.team_role in ROLE_LABEL:
+        extra.append(f"Team role asked: {ROLE_LABEL[c.team_role]}. find_role_candidates already keeps only "
+                     "those; do not propose rotation players or a club's 4th-choice attacker.")
     elif c.experience == "prospect":
         extra.append("The brief wants a prospect: young players with a high ceiling.")
     if position_family(c.position) == "defender":
@@ -312,7 +343,7 @@ def forecast_help(c: SearchConstraints) -> str:
 
 async def run_agent(c: SearchConstraints, rejected: List[Dict], have: set) -> List[ProposedCandidate]:
     service = await get_context().forecast()
-    tools = build_tools(service, c.target_team, c.level, c.position)
+    tools = build_tools(service, c.target_team, c.level, c.position, c.team_role)
     by_name = {t.name: t for t in tools}
     chat = llm.get_chat_model(settings.GEMINI_MODEL, temperature=0.3)
     model = chat.bind_tools(tools)
@@ -386,11 +417,13 @@ async def baseline_search(c: SearchConstraints, exclude: set) -> List[ProposedCa
     if service is not None and c.role:
         n = settings.MAX_CANDIDATES * 2
         level = c.level if c.level in LEVEL_FLOOR and LEVEL_FLOOR[c.level] > 0 else None
-        df = await asyncio.to_thread(service.candidates, c.role, 200 if level else n, c.target_team, c.max_age,
+        wide = level or c.team_role in ROLE_RANK
+        df = await asyncio.to_thread(service.candidates, c.role, 200 if wide else n, c.target_team, c.max_age,
                                      c.budget_max_m * 1e6 if c.budget_max_m else None, c.min_minutes,
                                      c.target_leagues or None, exclude, min_age=c.min_age, age_on=date.today(),
                                      sub_positions=fine_positions(c.position), min_position_share=0.3)
-        df = rank_for_level(add_calibre(df, service), level, n)
+        df = keep_team_role(df, service, c.team_role)
+        df = rank_for_level(add_calibre(df, service), level, n) if level else (df.head(n) if df is not None else df)
         if df is not None and not df.empty:
             return [ProposedCandidate(name=r["name"], team=r["team"],
                                       reason=f"Projected role score {r['role_score']:+.2f} for {c.role} (model)")

@@ -1,6 +1,11 @@
 // Shared by every page: header, theme, live/demo detection, storage, formatting, exports.
 
 export const ICON = {
+  copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>',
+  edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',
+  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
+  x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+  menu: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>',
   send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>',
   sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
   moon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>',
@@ -116,15 +121,32 @@ export function closestDemo(text) {
 }
 
 // ── storage: runs (session) and shortlist (persistent) ────────
+// Runs are kept in localStorage so chats survive a reload; the oldest go when space runs out.
+const RUN_INDEX = "scout.runs";
+const MAX_RUNS = 60;
 export const store = {
   saveRun(run) {
-    sessionStorage.setItem(`scout.run.${run.id}`, JSON.stringify(run));
-    sessionStorage.setItem("scout.lastRun", run.id);
+    let idx = [];
+    try { idx = JSON.parse(localStorage.getItem(RUN_INDEX) || "[]"); } catch { /* reset */ }
+    idx = idx.filter(r => r.id !== run.id);
+    const raw = JSON.stringify(run);
+    for (;;) {
+      try { localStorage.setItem(`scout.run.${run.id}`, raw); break; }
+      catch {                                   // full: drop the oldest saved run and try again
+        const old = idx.shift();
+        if (!old) { sessionStorage.setItem(`scout.run.${run.id}`, raw); return; }
+        localStorage.removeItem(`scout.run.${old.id}`);
+      }
+    }
+    idx.push({ id: run.id, at: Date.now() });
+    while (idx.length > MAX_RUNS) localStorage.removeItem(`scout.run.${idx.shift().id}`);
+    localStorage.setItem(RUN_INDEX, JSON.stringify(idx));
   },
   run(id) {
-    const raw = sessionStorage.getItem(`scout.run.${id}`);
-    return raw ? JSON.parse(raw) : null;
+    const raw = localStorage.getItem(`scout.run.${id}`) || sessionStorage.getItem(`scout.run.${id}`);
+    try { return raw ? JSON.parse(raw) : null; } catch { return null; }
   },
+  dropRun(id) { localStorage.removeItem(`scout.run.${id}`); },
   shortlist() {
     try { return JSON.parse(localStorage.getItem("scout.shortlist") || "[]"); } catch { return []; }
   },

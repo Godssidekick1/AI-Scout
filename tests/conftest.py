@@ -112,6 +112,13 @@ def offline(monkeypatch, tmp_path, tm_calls):
     monkeypatch.setattr(TransfermarktSource, "get_player_stats", fake_tm)
     monkeypatch.setattr(EAFCRatingsSource, "get_player_stats", no_ea)
 
+    async def no_fpl(self):
+        return []
+    from data_sources.fpl import FPLSource
+    from data_sources import availability
+    monkeypatch.setattr(FPLSource, "players", no_fpl)                 # no live Fantasy Premier League calls
+    monkeypatch.setattr(availability, "_LOADED", {"table": None})     # no real lineups in offline tests
+
 
 # ── fake Gemini ────────────────────────────────────────────────
 WINGER_QUERY = "Find an inverted winger for Slot's 4-3-3, under 25, budget 60M"

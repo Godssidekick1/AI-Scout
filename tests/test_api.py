@@ -85,7 +85,7 @@ def test_quiet_stream_sends_keepalives(monkeypatch):
     import api.server as server
     import agents.scout_workflow as wf
 
-    async def slow(query):
+    async def slow(query, previous=None):
         await aio.sleep(0.35)
         yield {"type": "result", "result": {"reports": []}}
 
@@ -96,3 +96,24 @@ def test_quiet_stream_sends_keepalives(monkeypatch):
         body = client.post("/api/scout", json={"query": "a quick winger"}).text
     assert body.count(": keep-alive") >= 2
     assert body.index("event: start") < body.index(": keep-alive") < body.index("event: result")
+
+
+def test_result_survives_a_dropped_stream(monkeypatch):
+    # The quick tunnel reset a live run's connection at 1m11s; the page now fetches the result by run id.
+    import json as js
+    from fastapi.testclient import TestClient
+    import api.server as server
+    import agents.scout_workflow as wf
+
+    async def quick(query, previous=None):
+        yield {"type": "result", "result": {"reports": [{"player_name": "Saka"}]}}
+
+    monkeypatch.setattr(wf, "astream_scout", quick)
+    monkeypatch.setattr(server, "quota", server.RunQuota(0, 0))
+    with TestClient(server.app) as client:
+        body = client.post("/api/scout", json={"query": "a quick winger"}).text
+        start = js.loads(body.split("data: ", 1)[1].split("\n", 1)[0])
+        got = client.get(f"/api/scout/{start['run_id']}").json()
+        assert got["status"] == "done" and got["event"]["result"]["reports"][0]["player_name"] == "Saka"
+        assert client.get("/api/scout/nope").status_code == 404
+        assert not server._run_lock.locked()          # the lock is free for the next search

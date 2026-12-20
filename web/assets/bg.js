@@ -47,7 +47,18 @@ export function startField(canvas = document.getElementById("field")) {
     ctx.beginPath(); ctx.arc(W - m - bw, H / 2, r * 0.7, Math.PI - 1.0, Math.PI + 1.0); ctx.stroke();
   }
 
+  // Idle (no search running) it draws every third frame, and nothing while the tab is hidden: the
+  // full-rate field made long chats lag.
+  let skip = 0;
   function frame() {
+    if (!reducedMotion()) requestAnimationFrame(frame);
+    if (document.hidden) return;
+    const idle = target <= 0.15 && energy <= 0.2 && sweep < 0;
+    if (idle && (skip = (skip + 1) % 3) !== 0) return;
+    draw(idle ? 3 : 1);
+  }
+  function draw(steps) {
+    for (let k = 1; k < steps; k++) { energy += (target - energy) * 0.03; t += 0.016 * (0.6 + energy * 2.2); }
     energy += (target - energy) * 0.03;
     t += 0.016 * (0.6 + energy * 2.2);
     ctx.clearRect(0, 0, W, H);
@@ -85,9 +96,8 @@ export function startField(canvas = document.getElementById("field")) {
       ctx.globalAlpha = 1;
       if (sweep > 1) sweep = -1;
     }
-    if (!reducedMotion()) requestAnimationFrame(frame);
   }
-  frame();
+  if (reducedMotion()) draw(1); else frame();
   return {
     energy(v) { target = Math.max(0.05, Math.min(1, v)); },
     burst() { sweep = 0; },

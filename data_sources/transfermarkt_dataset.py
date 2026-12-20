@@ -26,7 +26,15 @@ logger = logging.getLogger(__name__)
 
 BIG_FIVE = {"GB1", "ES1", "L1", "IT1", "FR1"}
 COLUMNS = ["name", "date_of_birth", "current_club_name", "current_club_domestic_competition_id",
-           "market_value_in_eur", "contract_expiration_date", "agent_name", "sub_position", "last_season"]
+           "market_value_in_eur", "contract_expiration_date", "agent_name", "sub_position", "last_season",
+           "foot", "height_in_cm", "country_of_citizenship", "international_caps"]
+
+
+def known(v):
+    """The value, or None for a missing one (NaN, empty, 0 height)."""
+    if v is None or v != v or v == "" or v == 0:
+        return None
+    return v
 
 
 def dataset_path() -> Path:
@@ -56,7 +64,7 @@ class DatasetProfiles:
         if not path.exists():
             return None
         import pandas as pd
-        df = pd.read_csv(path, usecols=COLUMNS, low_memory=False)
+        df = pd.read_csv(path, usecols=lambda col: col in COLUMNS, low_memory=False)   # older files lack some
         big = df["current_club_domestic_competition_id"].isin(BIG_FIVE)
         newest = pd.to_numeric(df.loc[big, "last_season"], errors="coerce").max()
         df = df[pd.to_numeric(df["last_season"], errors="coerce") >= newest - 1]     # still active
@@ -108,6 +116,10 @@ class DatasetProfiles:
             "market_value_eur": round(float(value) / 1e6, 1) if value == value and value else 0.0,
             "contract_end_date": str(contract)[:10] if contract == contract and contract else "",
             "agent": agent if agent == agent and agent else "",
+            "foot": known(best.get("foot")),
+            "height_cm": int(best["height_in_cm"]) if known(best.get("height_in_cm")) else None,
+            "nationality": known(best.get("country_of_citizenship")),
+            "international_caps": int(caps) if (caps := best.get("international_caps")) == caps and caps is not None else None,
             "source": "transfermarkt_dataset",
             "as_of": self.as_of,
         }

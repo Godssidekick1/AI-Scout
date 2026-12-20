@@ -19,7 +19,8 @@ Scout Workflow (LangGraph)
 
 import asyncio
 import logging
-from typing import AsyncIterator, Dict
+import re
+from typing import Optional, AsyncIterator, Dict
 
 from langgraph.graph import END, START, StateGraph
 
@@ -98,7 +99,25 @@ def _step_detail(node: str, update: Dict) -> Dict:
     return {}
 
 
-async def astream_scout(user_request: str) -> AsyncIterator[Dict]:
+OTHERS = re.compile(r"\b(?:others?|more options|different (?:names|players)|new names|alternatives|someone else|"
+                    r"besides (?:these|them)|not these)\b", re.I)
+
+
+def initial_state(user_request: str, previous: Optional[Dict] = None) -> Dict:
+    """The graph's input. A follow-up carries the earlier brief and its shortlist: the shortlist is re-checked
+    first ("only left-footed ones"), or excluded when the follow-up asks for other names."""
+    state: Dict = {"user_request": user_request}
+    if previous and previous.get("query"):
+        state["previous_request"] = previous["query"]
+        players = [p for p in previous.get("players") or [] if p.get("name")][:15]
+        if OTHERS.search(user_request):
+            state["rejected"] = [{"name": p["name"], "reason": "already on the earlier shortlist"} for p in players]
+        else:
+            state["seed_players"] = players
+    return state
+
+
+async def astream_scout(user_request: str, previous: Optional[Dict] = None) -> AsyncIterator[Dict]:
     """Run the graph and yield progress events as they happen, then the full result:
 
         {"type": "node_start", "node": ...}
@@ -112,7 +131,7 @@ async def astream_scout(user_request: str) -> AsyncIterator[Dict]:
     ctx = start_context()
     final: Dict = {}
     graph = build_scout_workflow()
-    async for mode, chunk in graph.astream({"user_request": user_request}, {"recursion_limit": 40},
+    async for mode, chunk in graph.astream(initial_state(user_request, previous), {"recursion_limit": 40},
                                            stream_mode=["tasks", "custom", "values"]):
         if mode == "values":
             final = chunk

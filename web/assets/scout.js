@@ -1,4 +1,6 @@
-// The Scout page: a plain chat at first; a run brings the agent graph, the shortlist and the pitch.
+// The Scout page: a chat. Chats are saved in this browser (localStorage), listed in the side panel, and
+// survive a reload, even mid-search (the page reattaches to the run on the server). A follow-up in the same
+// chat refines the last brief and re-checks its shortlist; "New scouting" starts over.
 
 import {
   ICON, MARK, DEMOS, header, footer, health, loadDemo, closestDemo, store, esc, num, money, league,
@@ -19,9 +21,13 @@ const input = document.getElementById("q");
 const sendBtn = document.getElementById("send");
 const hint = document.getElementById("hint");
 const suggest = document.getElementById("suggest");
+const side = document.getElementById("chats");
+const chatList = document.getElementById("chat-list");
 
 let live = false;
 let busy = false;
+let current = null;                 // the open chat
+const running = new Map();          // "chatId:turnIndex" -> the turn's element while its run is going
 
 sendBtn.innerHTML = ICON.send;
 suggest.innerHTML = DEMOS.map(d => `<button type="button" data-q="${esc(d.query)}">${esc(d.label)}</button>`).join("");
@@ -30,13 +36,118 @@ suggest.addEventListener("click", e => {
   if (b) { input.value = b.dataset.q; grow(); submit(); }
 });
 
+const liveHint = "Live: runs the real agent on free data. A search takes about a minute.";
+const chatHint = "Follow-ups refine this search (“only left-footed ones”, “cheaper”, “show me others”). New scouting starts over.";
 health().then(h => {
   live = !!(h && h.gemini);
-  hint.textContent = live
-    ? "Live: runs the real agent on free data. A search takes two to five minutes."
-    : (h ? "Demo: the search server has no Gemini key yet, so a brief replays one of three recorded runs."
-         : "Demo: the search server is offline or waking up, so a brief replays one of three recorded runs. Reload in a minute for a live search.");
+  hint.textContent = !live
+    ? (h ? "Demo: the search server has no Gemini key yet, so a brief replays one of three recorded runs."
+         : "Demo: the search server is offline or waking up, so a brief replays one of three recorded runs. Reload in a minute for a live search.")
+    : current?.turns.length ? chatHint : liveHint;
 });
+
+// ── saved chats ───────────────────────────────────────────────
+const CHATS = "scout.chats";
+const chats = {
+  all() {
+    try { return JSON.parse(localStorage.getItem(CHATS) || "[]"); } catch { return []; }
+  },
+  get(id) { return this.all().find(c => c.id === id) || null; },
+  save(chat) {
+    chat.updated = Date.now();
+    const list = this.all().filter(c => c.id !== chat.id);
+    list.unshift(chat);
+    for (;;) {
+      try { localStorage.setItem(CHATS, JSON.stringify(list.slice(0, 50))); return; }
+      catch {                       // full: trim the oldest chat's logs, then drop old chats
+        if (list.length <= 1) return;
+        const old = list.pop();
+        old.turns.forEach(t => t.runId && store.dropRun(t.runId));
+      }
+    }
+  },
+  remove(id) {
+    const chat = this.get(id);
+    chat?.turns.forEach(t => t.runId && store.dropRun(t.runId));
+    localStorage.setItem(CHATS, JSON.stringify(this.all().filter(c => c.id !== id)));
+  },
+};
+let saveTimer = null;
+function saveSoon(chat) {           // log lines arrive in bursts: write at most once a second
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => chats.save(chat), 800);
+}
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+
+function ago(ms) {
+  const m = Math.round((Date.now() - ms) / 60000);
+  if (m < 1) return "just now";
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h} h ago`;
+  const d = Math.round(h / 24);
+  return d === 1 ? "yesterday" : `${d} days ago`;
+}
+
+function renderChatList() {
+  const list = chats.all();
+  chatList.innerHTML = list.length ? list.map(c => `
+    <div class="chat-item${current && c.id === current.id ? " on" : ""}" data-id="${esc(c.id)}" role="button" tabindex="0">
+      <span class="chat-title">${esc(c.title)}</span>
+      <span class="chat-meta">${c.turns.length} search${c.turns.length === 1 ? "" : "es"} · ${ago(c.updated)}</span>
+      <button class="chat-del" type="button" aria-label="Delete this chat" title="Delete">${ICON.x || "×"}</button>
+    </div>`).join("") : `<div class="faint chat-empty">Your searches will be saved here, in this browser.</div>`;
+}
+chatList.addEventListener("click", e => {
+  const item = e.target.closest(".chat-item");
+  if (!item) return;
+  if (e.target.closest(".chat-del")) {
+    const c = chats.get(item.dataset.id);
+    if (c && confirm(`Delete “${c.title}”?`)) {
+      chats.remove(item.dataset.id);
+      if (current?.id === item.dataset.id) newChat();
+      renderChatList();
+    }
+    return;
+  }
+  openChat(item.dataset.id);
+  side.classList.remove("open");
+});
+chatList.addEventListener("keydown", e => {
+  if ((e.key === "Enter" || e.key === " ") && e.target.classList.contains("chat-item")) { e.preventDefault(); e.target.click(); }
+});
+document.getElementById("new-chat").addEventListener("click", () => { newChat(); side.classList.remove("open"); input.focus(); });
+const toggle = document.getElementById("chats-toggle");
+document.querySelector(".top-right")?.prepend(toggle);         // on phones the chat list opens from the header
+toggle.addEventListener("click", () => side.classList.toggle("open"));
+
+function newChat() {
+  current = null;
+  thread.innerHTML = "";
+  scout.classList.remove("chatting");
+  hero.hidden = false;
+  hero.querySelector(".hero-dock-slot").append(dock);
+  history.replaceState(null, "", location.pathname);
+  if (live) hint.textContent = liveHint;
+  renderChatList();
+}
+
+function openChat(id) {
+  const chat = chats.get(id);
+  if (!chat) { newChat(); return; }
+  current = chat;
+  thread.innerHTML = "";
+  scout.classList.add("chatting"); scout.append(dock); hero.hidden = true;
+  history.replaceState(null, "", `?chat=${encodeURIComponent(id)}`);
+  chat.turns.forEach((t, i) => {
+    const el = running.get(`${chat.id}:${i}`);
+    if (el) { thread.append(el); return; }           // its run is going in this tab: put the live view back
+    thread.append(restoreTurn(chat, t, i));
+  });
+  if (live) hint.textContent = chatHint;
+  renderChatList();
+  requestAnimationFrame(() => thread.lastElementChild?.scrollIntoView({ block: "start" }));
+}
 
 // ── composer ──────────────────────────────────────────────────
 function grow() {
@@ -60,33 +171,91 @@ function enterChat() {
   const after = dock.getBoundingClientRect();
   if (!reducedMotion()) {
     dock.animate([{ transform: `translateY(${before.top - after.top}px)` }, { transform: "none" }],
-      { duration: 650, easing: "cubic-bezier(.2,.7,.2,1)" });
+      { duration: 500, easing: "cubic-bezier(.2,.7,.2,1)" });
   }
-  setTimeout(() => { hero.hidden = true; }, 450);
+  setTimeout(() => { hero.hidden = true; }, 350);
 }
 
-async function submit() {
-  const q = input.value.trim();
+async function submit(text) {
+  const q = (text ?? input.value).trim();
   if (busy || q.length < 3) return;
-  busy = true; grow();
   enterChat();
-  input.value = ""; grow();
-  busy = true; sendBtn.disabled = true;
-  try {
-    await runQuery(q);
-  } finally {
-    busy = false; grow(); input.focus();
+  if (text === undefined) { input.value = ""; }
+  if (!current) {
+    current = { id: newId(), title: q.length > 60 ? q.slice(0, 57) + "…" : q, turns: [] };
+    history.replaceState(null, "", `?chat=${encodeURIComponent(current.id)}`);
   }
+  await runTurn(current, q);
 }
+
+// What a follow-up refines: every earlier brief in this chat, and the last shortlist.
+function previousFor(chat, upto) {
+  const done = chat.turns.slice(0, upto).filter(t => t.status === "done");
+  if (!done.length) return null;
+  const last = store.run(done[done.length - 1].runId);
+  const players = (last?.result?.reports || []).slice(0, 15).map(r => ({ name: r.player_name, team: r.team || "" }));
+  return { query: done.map(t => t.q).join(" Then: ").slice(0, 2400), players };
+}
+
+// ── edit and copy a prompt ────────────────────────────────────
+function userBubble(q) {
+  return `<div class="msg-user"><div class="bubble">${esc(q)}</div>
+    <div class="msg-tools">
+      <button type="button" data-act="copy" title="Copy" aria-label="Copy prompt">${ICON.copy}</button>
+      <button type="button" data-act="edit" title="Edit" aria-label="Edit prompt">${ICON.edit}</button>
+    </div></div>`;
+}
+thread.addEventListener("click", async e => {
+  const b = e.target.closest(".msg-tools button");
+  if (!b) return;
+  const turnEl = b.closest(".turn");
+  const i = Number(turnEl.dataset.i);
+  const q = current?.turns[i]?.q ?? turnEl.querySelector(".bubble").textContent;
+  if (b.dataset.act === "copy") {
+    try { await navigator.clipboard.writeText(q); } catch { /* blocked: select instead */ }
+    b.innerHTML = ICON.check; setTimeout(() => { b.innerHTML = ICON.copy; }, 1200);
+    return;
+  }
+  if (busy) { hint.textContent = "Wait for the current search to finish before editing."; return; }
+  const user = turnEl.querySelector(".msg-user");
+  user.classList.add("editing");
+  user.innerHTML = `<div class="edit-box"><textarea rows="2">${esc(q)}</textarea>
+    <div class="edit-actions"><button class="btn" type="button" data-edit="cancel">Cancel</button>
+    <button class="btn primary" type="button" data-edit="send">Send</button></div></div>`;
+  const ta = user.querySelector("textarea");
+  ta.style.height = Math.min(ta.scrollHeight + 4, 260) + "px";
+  ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+  const send = async () => {
+    const text = ta.value.trim();
+    if (text.length < 3) return;
+    // Like editing a message in ChatGPT: this search and everything after it are replaced.
+    current.turns.slice(i).forEach(t => t.runId && store.dropRun(t.runId));
+    current.turns = current.turns.slice(0, i);
+    while (turnEl.nextSibling) turnEl.nextSibling.remove();
+    turnEl.remove();
+    if (i === 0) current.title = text.length > 60 ? text.slice(0, 57) + "…" : text;
+    chats.save(current);
+    await runTurn(current, text);
+  };
+  user.querySelector('[data-edit="send"]').addEventListener("click", send);
+  user.querySelector('[data-edit="cancel"]').addEventListener("click", () => {
+    user.classList.remove("editing");
+    user.outerHTML = userBubble(q);
+  });
+  ta.addEventListener("keydown", ev => {
+    if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); send(); }
+    if (ev.key === "Escape") user.querySelector('[data-edit="cancel"]').click();
+  });
+});
 
 // ── event sources: the live server, or a recorded run ─────────
-async function* liveEvents(q) {
+async function* liveEvents(q, previous = null) {
   const offline = () => Object.assign(new Error(
     "The search server just went offline. It runs on the owner's computer, so it isn't always on. "
     + "Send a brief again to see a recorded demo run, or come back later for a live search."), { offline: true });
   let r;
   try {
-    r = await fetch("api/scout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query: q }) });
+    r = await fetch("api/scout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query: q, previous }) });
   } catch { throw offline(); }
   if (r.status === 502 || r.status === 503 || r.status === 530) throw offline();
   if (!r.ok) {
@@ -97,17 +266,37 @@ async function* liveEvents(q) {
   }
   const reader = r.body.getReader();
   const dec = new TextDecoder();
-  let buf = "";
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buf += dec.decode(value, { stream: true });
-    let i;
-    while ((i = buf.indexOf("\n\n")) >= 0) {
-      const block = buf.slice(0, i); buf = buf.slice(i + 2);
-      const data = block.split("\n").filter(l => l.startsWith("data: ")).map(l => l.slice(6)).join("");
-      if (data) yield JSON.parse(data);
+  let buf = "", runId = null, finished = false;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf("\n\n")) >= 0) {
+        const block = buf.slice(0, i); buf = buf.slice(i + 2);
+        const data = block.split("\n").filter(l => l.startsWith("data: ")).map(l => l.slice(6)).join("");
+        if (!data) continue;
+        const e = JSON.parse(data);
+        if (e.type === "start") runId = e.run_id;
+        if (e.type === "result" || e.type === "error") finished = true;
+        yield e;
+      }
     }
+  } catch { /* the connection dropped mid-run: fall through and collect the result */ }
+  if (finished || !runId) return;
+  // The tunnel reset the connection, but the search keeps running on the server: wait for its result.
+  yield { type: "reconnecting" };
+  const until = Date.now() + 5 * 60 * 1000;
+  while (Date.now() < until) {
+    await new Promise(res => setTimeout(res, 3000));
+    try {
+      const p = await fetch(`api/scout/${runId}`);
+      if (p.status === 404) return;
+      if (!p.ok) continue;
+      const j = await p.json();
+      if (j.status === "done") { yield j.event; return; }
+    } catch { /* still offline: keep trying */ }
   }
 }
 
@@ -144,16 +333,33 @@ const TOOL_TEXT = {
 };
 const toolText = (t, a = {}) => (TOOL_TEXT[t] ? TOOL_TEXT[t](a) : `${t.replace(/_/g, " ")}`);
 
-async function runQuery(q) {
-  thread.insertAdjacentHTML("beforeend", `<div class="msg-user"><div>${esc(q)}</div></div>`);
-  const msg = document.createElement("div");
-  msg.className = "msg-ai";
-  msg.innerHTML = `
+// After a reload mid-search: the run kept going on the server, so wait for its result there.
+async function* resumeEvents(runId) {
+  yield { type: "reconnecting" };
+  const until = Date.now() + 10 * 60 * 1000;
+  while (Date.now() < until) {
+    try {
+      const p = await fetch(`api/scout/${runId}`);
+      if (p.status === 404) {
+        yield { type: "error", message: "The search server restarted, so this search was lost. Send it again." };
+        return;
+      }
+      if (p.ok) {
+        const j = await p.json();
+        if (j.status === "done") { yield j.event; return; }
+      }
+    } catch { /* offline for a moment: keep trying */ }
+    await sleep(3000);
+  }
+}
+
+function aiShell(done) {
+  return `<div class="msg-ai">
     <div class="ai-head">${MARK}<span>AI Scout</span><span class="faint mode"></span></div>
-    <div class="trace">
-      <button class="trace-head" type="button" aria-expanded="true">
-        <span class="spin" aria-hidden="true"></span><span class="title">Starting</span>
-        <span class="faint clock mono">0s</span><span class="chev" aria-hidden="true">${ICON.chev}</span>
+    <div class="trace${done ? " done collapsed" : ""}">
+      <button class="trace-head" type="button" aria-expanded="${!done}">
+        <span class="spin" aria-hidden="true"></span><span class="title">${done ? "" : "Starting"}</span>
+        <span class="faint clock mono">${done ? "" : "0s"}</span><span class="chev" aria-hidden="true">${ICON.chev}</span>
       </button>
       <div class="trace-body">
         <div class="graph">${graphSVG()}</div>
@@ -161,25 +367,107 @@ async function runQuery(q) {
       </div>
     </div>
     <div class="reply" hidden></div>
-    <div class="results"></div>`;
-  thread.append(msg);
-  msg.scrollIntoView({ behavior: "smooth", block: "start" });
+    <div class="results"></div></div>`;
+}
 
+function turnShell(i, q, done) {
+  const el = document.createElement("div");
+  el.className = "turn";
+  el.dataset.i = i;
+  el.innerHTML = userBubble(q) + aiShell(done);
+  return el;
+}
+
+thread.addEventListener("click", e => {
+  const head = e.target.closest(".trace-head");
+  if (!head) return;
+  const trace = head.closest(".trace");
+  trace.classList.toggle("collapsed");
+  head.setAttribute("aria-expanded", String(!trace.classList.contains("collapsed")));
+});
+
+const logRow = ([t, html, cls]) => `<div><span class="t">${t}</span><span class="${cls || ""}">${html}</span></div>`;
+
+// A saved turn, drawn without animation.
+function restoreTurn(chat, t, i) {
+  const el = turnShell(i, t.q, true);
+  const msg = el.querySelector(".msg-ai");
+  const title = msg.querySelector(".title");
+  const log = msg.querySelector(".log");
+  log.innerHTML = (t.log || []).map(logRow).join("");
+  const reply = msg.querySelector(".reply");
+  if (t.status === "done") {
+    const run = store.run(t.runId);
+    title.textContent = `Worked for ${fmtTime(t.secs || 0)} · ${t.tools || 0} tool call${t.tools === 1 ? "" : "s"} · ${run?.result?.candidates_verified ?? 0} confirmed`;
+    if (run) {
+      const g = graphController(msg.querySelector(".graph"));
+      for (const n of run.result.trace?.node_runs || []) { g.start(n); g.end(n); }
+      g.finish();
+      renderAnswer(msg, run, { animate: false, proposed: t.proposed || 0 });
+    } else {
+      reply.hidden = false;
+      reply.textContent = "The results of this search were cleared from this browser to make space. Send the brief again to rerun it.";
+    }
+  } else if (t.status === "running") {
+    title.textContent = "Reconnecting…";
+    msg.querySelector(".trace").classList.remove("done");
+  } else {
+    title.textContent = t.status === "offline" ? "Server offline" : "Stopped";
+    reply.hidden = false;
+    reply.textContent = t.message || "This search did not finish.";
+  }
+  return el;
+}
+
+// One search in a chat: a new turn, or (resume = its index) one that was running when the page reloaded.
+async function runTurn(chat, q, resume = null) {
+  let i, turn;
+  if (resume === null) {
+    turn = { q, status: "running", log: [], at: Date.now() };
+    chat.turns.push(turn);
+    i = chat.turns.length - 1;
+  } else {
+    i = resume;
+    turn = chat.turns[i];
+  }
+  const previous = resume === null ? previousFor(chat, i) : null;
+  chats.save(chat);
+  renderChatList();
+  if (live) hint.textContent = chatHint;
+
+  const key = `${chat.id}:${i}`;
+  const turnEl = turnShell(i, q, false);
+  const old = thread.querySelector(`.turn[data-i="${i}"]`);
+  if (old && current?.id === chat.id) old.replaceWith(turnEl); else if (current?.id === chat.id) thread.append(turnEl);
+  running.set(key, turnEl);
+  turnEl.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
+  busy = true; grow();
+  try {
+    await playTurn(chat, turn, turnEl, q, previous, resume !== null);
+  } finally {
+    running.delete(key);
+    busy = false; grow();
+    if (current?.id === chat.id) input.focus();
+  }
+}
+
+async function playTurn(chat, turn, turnEl, q, previous, resuming) {
+  const msg = turnEl.querySelector(".msg-ai");
   const trace = msg.querySelector(".trace");
   const head = msg.querySelector(".trace-head");
   const title = msg.querySelector(".title");
   const clock = msg.querySelector(".clock");
   const log = msg.querySelector(".log");
   const graph = graphController(msg.querySelector(".graph"));
-  head.addEventListener("click", () => {
-    trace.classList.toggle("collapsed");
-    head.setAttribute("aria-expanded", String(!trace.classList.contains("collapsed")));
-  });
+  if (resuming) log.innerHTML = (turn.log || []).map(logRow).join("");
 
   let source, demo = null;
-  if (live) {
-    source = liveEvents(q);
+  if (resuming && turn.serverRun) {
+    source = resumeEvents(turn.serverRun);
     msg.querySelector(".mode").textContent = "· live";
+  } else if (live) {
+    source = liveEvents(q, previous);
+    msg.querySelector(".mode").textContent = previous ? "· live · refining your last search" : "· live";
   } else {
     const pick = closestDemo(q);
     demo = await loadDemo(pick.id);
@@ -187,24 +475,41 @@ async function runQuery(q) {
     msg.querySelector(".mode").textContent = `· replaying a recorded run of “${pick.label}”`;
   }
 
-  const t0 = performance.now();
+  const t0 = performance.now() - (resuming ? Date.now() - (turn.at || Date.now()) : 0);
   let shownT = 0;
   const tick = setInterval(() => {
-    const s = demo ? shownT : (performance.now() - t0) / 1000;
-    clock.textContent = fmtTime(s);
-  }, 250);
+    clock.textContent = fmtTime(demo ? shownT : (performance.now() - t0) / 1000);
+  }, 500);
   const line = (html, cls = "") => {
-    const t = demo ? shownT : (performance.now() - t0) / 1000;
-    log.insertAdjacentHTML("beforeend", `<div><span class="t">${fmtTime(t)}</span><span class="${cls}">${html}</span></div>`);
+    const t = fmtTime(demo ? shownT : (performance.now() - t0) / 1000);
+    log.insertAdjacentHTML("beforeend", logRow([t, html, cls]));
     log.scrollTop = log.scrollHeight;
+    turn.log.push([t, html, cls]);
+    if (turn.log.length > 150) turn.log.splice(1, 1);
+    saveSoon(chat);
+  };
+  const fail = (status, message, heading) => {
+    clearInterval(tick);
+    field.energy(0.12);
+    trace.classList.add("done");
+    graph.finish();
+    title.textContent = heading;
+    const reply = msg.querySelector(".reply");
+    reply.hidden = false;
+    reply.textContent = message;
+    Object.assign(turn, { status, message });
+    chats.save(chat);
   };
 
   field.energy(0.75);
-  let result = null, tools = 0, proposed = 0;
+  let result = null, tools = turn.tools || 0, proposed = turn.proposed || 0;
   try {
     for await (const e of source) {
       if (e.t !== undefined) shownT = e.t;
       switch (e.type) {
+        case "start":
+          if (e.run_id) { turn.serverRun = e.run_id; chats.save(chat); }
+          break;
         case "node_start":
           graph.start(e.node);
           title.textContent = STEP_TITLE[e.node] || e.node;
@@ -216,6 +521,9 @@ async function runQuery(q) {
           if (e.node === "player_finder") proposed += (e.detail?.proposals || []).length;
           if (e.node === "verifier") field.energy(0.6);
           break;
+        case "seed":
+          line(`Re-checking the ${e.count} players from your last search against the new brief`, "tool");
+          break;
         case "agent_tool":
           tools++;
           line(`${toolText(e.tool, e.args)}`, "tool");
@@ -226,6 +534,10 @@ async function runQuery(q) {
         case "verify":
           line(e.ok ? `✓ ${esc(e.name)}` : `✗ ${esc(e.name)} <span class="faint">${esc(e.reason || "")}</span>`, e.ok ? "ok" : "bad");
           break;
+        case "reconnecting":
+          title.textContent = "Reconnecting to the search…";
+          line("The connection dropped; the search is still running on the server. Waiting for its result…", "faint");
+          break;
         case "error":
           throw new Error(e.message);
         case "result":
@@ -234,49 +546,38 @@ async function runQuery(q) {
       }
     }
   } catch (err) {
-    clearInterval(tick);
-    field.energy(0.12);
-    trace.classList.add("done");
-    graph.finish();
-    title.textContent = err.offline ? "Server offline" : "Stopped";
     if (err.offline) {
       live = false;
       hint.textContent = "Demo: the search server is offline, so a brief replays one of three recorded runs.";
     }
-    const reply = msg.querySelector(".reply");
-    reply.hidden = false;
-    reply.textContent = err.message || "Something went wrong.";
+    fail(err.offline ? "offline" : "failed", err.message || "Something went wrong.", err.offline ? "Server offline" : "Stopped");
+    return;
+  }
+  if (!result) {
+    fail("failed", "The connection to the search server dropped and the result could not be collected. Try the brief again.",
+      "Connection lost");
     return;
   }
   clearInterval(tick);
-  if (!result) {
-    // The stream ended without a result: the connection dropped (network, or the server stopped).
-    field.energy(0.12);
-    trace.classList.add("done");
-    graph.finish();
-    title.textContent = "Connection lost";
-    const reply = msg.querySelector(".reply");
-    reply.hidden = false;
-    reply.textContent = "The connection to the search server dropped before the search finished. Try the brief again.";
-    return;
-  }
 
   const secs = demo ? (demo.result?.trace?.total_ms || 0) / 1000 : (performance.now() - t0) / 1000;
   clock.textContent = fmtTime(secs);
   graph.finish();
   trace.classList.add("done");
-  const reps = result.reports || [];
   const toolCount = Math.max(result.trace?.tool_calls || 0, tools);   // the trace can miss calls the stream showed
   title.textContent = `Worked for ${fmtTime(secs)} · ${toolCount} tool call${toolCount === 1 ? "" : "s"} · ${result.candidates_verified} confirmed`;
   field.energy(0.12);
   field.burst();
   setTimeout(() => { trace.classList.add("collapsed"); head.setAttribute("aria-expanded", "false"); }, 1400);
 
-  const run = { id: demo ? demo.id : `run-${Date.now().toString(36)}`, query: q, result, at: new Date().toISOString(),
+  const run = { id: demo ? `${demo.id}-${newId()}` : `run-${newId()}`, query: q, result, at: new Date().toISOString(),
                 demoQuery: demo ? demo.query : null };
   store.saveRun(run);
-  history.replaceState(null, "", `?run=${encodeURIComponent(run.id)}`);
-  await renderAnswer(msg, run, { animate: true, proposed });
+  Object.assign(turn, { status: "done", runId: run.id, secs, tools: toolCount, proposed });
+  clearTimeout(saveTimer);
+  chats.save(chat);
+  renderChatList();
+  await renderAnswer(msg, run, { animate: current?.id === chat.id, proposed });
 }
 
 function nodeLine(e, line) {
@@ -388,7 +689,7 @@ function freshness(errors) {
     parts.push(`Understat is down, so stats come from the latest saved season: ${keys[0]}${rest.length ? ` (${rest.join("; ")})` : ""}.`);
   }
   if (tm) parts.push(`Values and contracts come from the Transfermarkt open dataset (${new Date(tm).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}).`);
-  if (injuries) parts.push("Injury history is unknown.");
+  if (injuries) parts.push("Some players have no availability record, so their injury risk is a default.");
   return parts.join(" ");
 }
 
@@ -483,38 +784,37 @@ thread.addEventListener("keydown", e => {
   if (c && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); c.click(); }
 });
 
-// ── coming back to a run (from a report page, or a shared link) ──
+// ── on load: the chat in the address bar (a reload), a run linked from a report page, or a new chat ──
 (async () => {
-  const id = new URLSearchParams(location.search).get("run");
-  if (!id) { input.focus(); return; }
-  let run = store.run(id);
-  if (!run && DEMOS.some(d => d.id === id)) {
-    try { const d = await loadDemo(id); run = { id: d.id, query: d.query, result: d.result }; } catch { /* missing */ }
+  renderChatList();
+  const params = new URLSearchParams(location.search);
+  let id = params.get("chat");
+  const runId = params.get("run");
+  if (!id && runId) id = chats.all().find(c => c.turns.some(t => t.runId === runId))?.id;
+  if (!id && runId) {
+    // An older link to a run that isn't in any chat (a recorded demo, or a run from before chats were saved).
+    let run = store.run(runId);
+    if (!run && DEMOS.some(d => d.id === runId)) {
+      try { const d = await loadDemo(runId); run = { id: `${d.id}-${newId()}`, query: d.query, result: d.result, demoQuery: d.query }; }
+      catch { /* missing */ }
+    }
+    if (run) {
+      store.saveRun(run);
+      const chat = { id: newId(), title: run.query.slice(0, 60), turns: [{ q: run.query, status: "done", runId: run.id,
+        secs: (run.result.trace?.total_ms || 0) / 1000, tools: run.result.trace?.tool_calls || 0, log: [], at: Date.now() }] };
+      chats.save(chat);
+      id = chat.id;
+    }
   }
-  if (!run) { input.focus(); return; }
-  scout.classList.add("chatting"); scout.append(dock); hero.hidden = true;
-  thread.insertAdjacentHTML("beforeend", `<div class="msg-user"><div>${esc(run.query)}</div></div>`);
-  const msg = document.createElement("div");
-  msg.className = "msg-ai";
-  const r = run.result;
-  msg.innerHTML = `<div class="ai-head">${MARK}<span>AI Scout</span></div>
-    <div class="trace done collapsed"><button class="trace-head" type="button" aria-expanded="false"><span class="spin" aria-hidden="true"></span>
-      <span class="title">Worked for ${fmtTime((r.trace?.total_ms || 0) / 1000)} · ${r.trace?.tool_calls ?? 0} tool calls · ${r.candidates_verified} confirmed</span>
-      <span class="chev" aria-hidden="true">${ICON.chev}</span></button>
-      <div class="trace-body"><div class="graph">${graphSVG()}</div><div class="log"></div></div></div>
-    <div class="reply" hidden></div><div class="results"></div>`;
-  thread.append(msg);
-  const g = graphController(msg.querySelector(".graph"));
-  for (const n of r.trace?.node_runs || []) { g.start(n); g.end(n); }
-  g.finish();
-  const log = msg.querySelector(".log");
-  log.innerHTML = `<div><span class="t"></span><span>Steps: ${(r.trace?.node_runs || []).map(n => esc(n.replace(/_/g, " "))).join(" → ")}</span></div>
-    <div><span class="t"></span><span>${r.trace?.llm_calls ?? 0} model calls, ${r.trace?.source_requests ?? 0} data requests</span></div>`;
-  msg.querySelector(".trace-head").addEventListener("click", e => {
-    const t = msg.querySelector(".trace"); t.classList.toggle("collapsed");
-    e.currentTarget.setAttribute("aria-expanded", String(!t.classList.contains("collapsed")));
-  });
-  await renderAnswer(msg, run, { animate: false });
+  if (!id || !chats.get(id)) { newChat(); input.focus(); return; }
+  openChat(id);
+  // A search that was running when the page reloaded: reattach to it on the server.
+  const chat = current, last = chat.turns.length - 1;
+  if (last >= 0 && chat.turns[last].status === "running" && !running.has(`${chat.id}:${last}`)) {
+    if (chat.turns[last].serverRun) runTurn(chat, chat.turns[last].q, last);
+    else { Object.assign(chat.turns[last], { status: "failed", message: "This search was interrupted by a reload. Send it again." });
+           chats.save(chat); openChat(chat.id); }
+  }
 })();
 
 // The parts of the overall score with the weights this brief used (a "world class" brief scores level

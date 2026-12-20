@@ -26,6 +26,9 @@ def merge_dicts(left: Optional[Dict], right: Optional[Dict]) -> Dict:
 class ScoutingState(TypedDict, total=False):
     # Input
     user_request: str
+    previous_request: str                   # a follow-up in the same chat: the brief it refines
+    seed_players: List[Dict]                # ... and that brief's shortlist ({"name", "team"}), re-checked first
+    seeded: bool
 
     # Request parser
     constraints: Dict                       # SearchConstraints.model_dump()

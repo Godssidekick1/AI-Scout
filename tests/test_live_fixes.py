@@ -397,7 +397,7 @@ def test_quality_first_brief_ranks_the_better_player_above_the_cheaper_one():
 def test_defender_fit_comes_from_defensive_roles_not_attacking_stats():
     from agents.report_writer import defender_fit
     fit, cov = defender_fit({"role_fit": {"ball_playing_cb": 1.0, "stopper_cb": 0.0}}, "Guardiola possession")
-    assert cov == 1.0 and fit == round(50 + 15 * 0.65, 1)
+    assert cov == 1.0 and fit == 74.2           # blend 0.65 SD -> beats 74% of players in the role
     assert defender_fit({"xGChain_p90": 0.5}, None) is None
 
 
@@ -449,3 +449,132 @@ def test_the_saved_model_is_loaded_once_per_process(tmp_path, monkeypatch):
     path.write_bytes(pickle.dumps({"v": 2}))
     os.utime(path, (time.time() + 5, time.time() + 5))
     assert svc.ForecastService.load(path) == {"v": 2}         # a rebuilt model is picked up
+
+
+# ── Availability from free data (transfermarkt.com's injury pages answer 403) ───
+def test_availability_risk_tracks_missed_games_and_current_injuries():
+    from data_sources.availability import describe, longest_run, risk_from
+    import numpy as np
+    assert longest_run(np.array([False, True, True, False, True])) == 2
+    durable = [{"season": "2025-26", "in_squad": 37, "games": 39, "longest_absence": 1},
+               {"season": "2024-25", "in_squad": 34, "games": 38, "longest_absence": 3}]           # Kane
+    saka = [{"season": "2025-26", "in_squad": 37, "games": 45, "longest_absence": 3},
+            {"season": "2024-25", "in_squad": 25, "games": 39, "longest_absence": 13}]
+    assert risk_from(durable) < 2.5 < 4 < risk_from(saka) < 6 < 7 < risk_from(saka, "i")
+    assert describe({"seasons": saka})[1] == "2024-25: in the squad for 25 of 39 domestic games (longest absence 13 games)"
+
+
+def test_availability_counts_only_games_between_league_rivals(tmp_path):
+    import gzip
+    from data_sources.availability import Availability
+    lines = ["game_lineups_id,date,game_id,player_id,club_id,player_name,type,position,number,team_captain"]
+    # clubs 1 and 2 share a league; club 9 is a lower-league cup opponent
+    games = [(1, "2025-08-10", 1, 2), (2, "2025-08-17", 1, 2), (3, "2025-08-24", 1, 9), (4, "2025-08-31", 1, 2)]
+    for gid, date, a, b in games:
+        lines.append(f"x,{date},{gid},500,{a},Teammate,starting_lineup,Centre-Back,4,0")
+        lines.append(f"x,{date},{gid},501,{b},Opponent,starting_lineup,Centre-Back,4,0")
+        if gid not in (2, 3):                  # our player (100, club 1) misses game 2 and the cup game
+            lines.append(f"x,{date},{gid},100,{a},Him,starting_lineup,Centre-Back,5,0")
+    (tmp_path / "game_lineups.csv.gz").write_bytes(gzip.compress("\n".join(lines).encode()))
+    (tmp_path / "clubs.csv.gz").write_bytes(gzip.compress(
+        b"club_id,domestic_competition_id\n1,GB1\n2,GB1\n9,GB2\n"))
+    av = Availability.load(tmp_path).lookup(100)
+    assert av["seasons"][0] == {"season": "2025-26", "in_squad": 2, "games": 3, "longest_absence": 1}
+    assert Availability.load(tmp_path).lookup(100) == av          # second load comes from the cache file
+
+
+def test_fpl_status_reads_current_injuries():
+    from data_sources.fpl import describe, players_from
+    data = {"teams": [{"id": 1, "name": "Arsenal"}],
+            "elements": [{"first_name": "Bukayo", "second_name": "Saka", "web_name": "Saka", "team": 1,
+                          "status": "i", "news": "Thigh injury - Expected back 27 Dec",
+                          "news_added": "2026-10-21T20:30:09Z", "chance_of_playing_next_round": 0}]}
+    row = players_from(data)[0]
+    assert row["name"] == "Bukayo Saka" and row["team"] == "Arsenal"
+    assert describe(row) == "Now: injured. Thigh injury - Expected back 27 Dec (Fantasy Premier League, 2026-10-21)"
+    assert describe({**row, "status": "a"}) is None
+
+
+def test_role_scores_read_as_percentiles_so_stars_can_reach_a_go():
+    from agents.report_writer import percentile
+    assert percentile(0) == 50 and percentile(1) == 84.1 and percentile(-1) == 15.9
+
+
+# ── Villa brief: "established", "the best goal threat of the team", profile words ───
+def test_established_is_judged_over_two_seasons_and_talisman_by_rank_at_his_club():
+    from analysis.standing import established, meets_team_role, short_season_note, team_role_reason
+    raphinha = [{"season": 2025, "team": "Barcelona", "minutes": 1424, "gi_rank": 6},
+                {"season": 2024, "team": "Barcelona", "minutes": 2862, "gi_rank": 1}]
+    foden = [{"season": 2025, "team": "Manchester City", "minutes": 2083, "gi_rank": 4},
+             {"season": 2024, "team": "Manchester City", "minutes": 1770, "gi_rank": 4}]
+    brahim = [{"season": 2025, "team": "Real Madrid", "minutes": 1243, "gi_rank": 10},
+              {"season": 2024, "team": "Real Madrid", "minutes": 1368, "gi_rank": 5}]
+    assert established(raphinha) and established(foden) and established(brahim)
+    assert meets_team_role(raphinha, "talisman")            # injured last season: the season before counts
+    assert meets_team_role(foden, "talisman") is False and meets_team_role(foden, "key_player")
+    assert meets_team_role(foden, "any") is None
+    assert "4th at Manchester City" in team_role_reason(foden, "talisman")
+    assert short_season_note(raphinha).startswith("Only 1424 league minutes last season (2862")
+
+
+def test_profile_words_are_checked_against_the_transfermarkt_profile():
+    from agents.verifier import profile_checks
+    from models.llm_schemas import SearchConstraints
+    c = SearchConstraints(position="centre-back", foot="left", min_height_cm=186, nationalities=["England"],
+                          contract="expiring", international="capped")
+    ok = {"foot": "left", "height_cm": 191, "nationality": "England", "contract_end_date": "2027-06-30",
+          "international_caps": 12}
+    assert profile_checks(c, ok) == ("", [])
+    assert profile_checks(c, {**ok, "foot": "right"})[0] == "right-footed, not left-footed"
+    assert profile_checks(c, {**ok, "foot": "both"})[0] == ""
+    assert profile_checks(c, {**ok, "height_cm": 180})[0] == "180 cm, under 186 cm"
+    assert profile_checks(c, {**ok, "nationality": "France"})[0].startswith("France, not England")
+    assert profile_checks(c, {**ok, "contract_end_date": "2031-06-30"})[0].startswith("contract runs to 2031")
+    loose = SearchConstraints(position="winger", contract="gettable")
+    assert profile_checks(loose, {"contract_end_date": "2031-06-30"}) == \
+        ("", ["Willingness to leave can't be checked from data; contract runs to 2031-06-30"])
+    assert profile_checks(c, {**ok, "international_caps": 0})[0].startswith("0 international caps")
+    reason, notes = profile_checks(c, {})                    # unknown: passes, says what wasn't checked
+    assert reason == "" and len(notes) == 5
+
+
+def test_fallback_reads_the_new_vocabulary():
+    from agents.request_parser import fallback_parse
+    c = fallback_parse("a tall left-footed English centre-back, 6ft 3, not injury prone, contract running down")
+    assert (c.foot, c.min_height_cm, c.nationalities, c.contract, c.durability) == \
+        ("left", 190, ["England"], "expiring", "durable")
+    v = fallback_parse("a winger, the best goal threat of the team, willing to leave, a full international")
+    assert (v.team_role, v.contract, v.international) == ("talisman", "gettable", "capped")
+
+
+# ── Follow-ups in the same chat ───────────────────────────────
+def test_follow_up_rechecks_the_last_shortlist_or_excludes_it():
+    from agents.scout_workflow import initial_state
+    prev = {"query": "a winger at villa, 70m", "players": [{"name": "Raphinha", "team": "Barcelona"}]}
+    s = initial_state("only left-footed ones", prev)
+    assert s["previous_request"] == "a winger at villa, 70m" and s["seed_players"][0]["name"] == "Raphinha"
+    o = initial_state("show me other options", prev)
+    assert "seed_players" not in o and o["rejected"][0]["name"] == "Raphinha"
+    assert initial_state("a striker") == {"user_request": "a striker"}
+
+
+def test_finder_proposes_the_seeds_first_without_using_an_attempt():
+    import asyncio
+    from agents.player_finder import find_players
+    from core.context import start_context
+    start_context()
+    out = asyncio.run(find_players({"constraints": {"position": "winger"},
+                                    "seed_players": [{"name": "Raphinha", "team": "Barcelona"}]}))
+    assert out["seeded"] and out["finder_attempts"] == 0
+    assert out["proposals"][0]["name"] == "Raphinha"
+
+
+def test_follow_up_merges_into_the_earlier_brief_without_gemini():
+    import asyncio
+    from agents.request_parser import parse_request
+    from core.context import start_context
+    start_context()
+    out = asyncio.run(parse_request({"user_request": "only left-footed ones",
+                                     "previous_request": "a centre-back for arsenal, up to 50m"}))
+    c = out["constraints"]
+    assert c["foot"] == "left" and c["budget_max_m"] == 50 and "centre" in c["position"]

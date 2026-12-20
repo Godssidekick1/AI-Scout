@@ -46,15 +46,51 @@ class SearchConstraints(BaseModel):
         "exact words. world_class: world class, elite, best in the world, top-tier, marquee, statement or "
         "galactico signing, a superstar, ballon d'or level, 'the best money can buy'. top_club: established, "
         "proven at the top level, Champions League standard, top-four quality, a big-club player, ready-made, "
-        "a leader for a title side. starter: a regular, first-team, a starter, reliable, solid, dependable. "
+        "a leader for a title side, dominant or standout performances in a top league, a top performer, "
+        "consistently excellent, among the best in his position in the league. starter: a regular, first-team, a starter, reliable, solid, dependable. "
         "squad: a backup, rotation, depth, squad filler, cover, a stopgap. any: no level stated, or a "
         "prospect/bargain hunt (a 'hidden gem' is about price, not level).")
     experience: Literal["any", "prospect", "proven"] = Field(
         default="any", description="proven: experienced, seasoned, battle-tested, been there and done it, "
-        "veteran, a leader, an established name, plug-and-play. prospect: young, a wonderkid, high ceiling, "
+        "veteran, a leader, an established name, plug-and-play, hits the ground running, fits in and starts "
+        "performing straight away, an immediate impact, no bedding-in period, ready-made, has established himself "
+        "in a league. prospect: young, a wonderkid, high ceiling, "
         "raw, one for the future, develop and sell. any otherwise. A hidden gem, an unknown or 'nobody's heard of "
         "him' is about price and profile, not youth: any. Experience never sets min_age or max_age; only ages "
         "the request states do.")
+    team_role: Literal["any", "key_player", "talisman"] = Field(
+        default="any", description="Whether the player must be a main man at his current club. talisman: the "
+        "best goal threat of his team, the main man, the star, the focal point, the go-to guy, the talisman, "
+        "'the 10 of the club', the club's number 10 or main creator, carries the team, the first name on the "
+        "team sheet, the difference-maker, a match-winner, the one who makes things happen, dominant, the "
+        "standout, leads the line for them. key_player: an important or key player, a big part of their attack, "
+        "among their main attackers, one of their best players, a regular contributor. any: not stated. Only "
+        "for attacking players (goals and assists); a defender leader is not a talisman.")
+    foot: Literal["any", "left", "right", "both"] = Field(
+        default="any", description="Preferred foot if stated: left-footed, a leftie, natural left foot, a left "
+        "footer -> left; right-footed -> right; two-footed, both feet, ambipedal -> both. An inverted winger or "
+        "a left-sided centre-back does not by itself state a foot.")
+    min_height_cm: Optional[int] = Field(
+        default=None, description="Minimum height in cm if stated or clearly implied: '6ft' or '6 foot' 183, "
+        "'6ft 2' 188, 'tall', 'big', 'imposing', 'a giant', 'physically dominant in the air', 'aerial "
+        "presence', 'a target man with height' 186. Null otherwise.")
+    nationalities: List[str] = Field(
+        default_factory=list, description="Countries the player must be from, in English, if stated: "
+        "'English' -> England, 'a Brazilian' -> Brazil, 'South American' -> Argentina, Brazil, Uruguay, "
+        "Colombia, Chile, Ecuador, Paraguay, Peru, Venezuela, Bolivia. 'Homegrown' for an English club means "
+        "England, Wales, Scotland, Northern Ireland, Republic of Ireland. Empty if not stated.")
+    contract: Literal["any", "gettable", "expiring"] = Field(
+        default="any", description="expiring: the contract itself is ending: contract running down, final "
+        "year(s) of his deal, out of contract, available on a free or a Bosman, a pre-contract. gettable: about "
+        "his willingness, not his contract: willing to leave, wants out, wants a move, unsettled, pushing for a "
+        "move, attainable, gettable, realistic, not a pipe dream. any otherwise.")
+    durability: Literal["any", "durable"] = Field(
+        default="any", description="durable: not injury prone, stays fit, reliable fitness, robust, "
+        "durable, an ever-present, available every week, plays every game, iron man, clean medical "
+        "history. any otherwise.")
+    international: Literal["any", "capped"] = Field(
+        default="any", description="capped: a full international, international experience, plays for his "
+        "country, tournament experience. any otherwise.")
     price_attitude: Literal["value", "balanced", "quality_first"] = Field(
         default="balanced", description="How much price should matter in the ranking (the budget is always a "
         "hard cap). value: bargain, cheap, undervalued, hidden gem, low risk, sell-on value, Moneyball, on a "

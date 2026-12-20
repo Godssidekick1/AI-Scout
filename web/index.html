@@ -13,10 +13,19 @@
 </head>
 <body>
   <canvas id="field" aria-hidden="true"></canvas>
+  <aside class="chats" id="chats" aria-label="Your searches">
+    <button class="btn primary new-chat" id="new-chat" type="button">+ New scouting</button>
+    <div class="chats-label">Saved in this browser</div>
+    <div class="chat-list" id="chat-list"></div>
+  </aside>
+  <button class="icon-btn chats-toggle" id="chats-toggle" type="button" aria-label="Show your searches" title="Your searches">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+  </button>
   <main class="page scout wrap" id="scout">
     <section class="hero" id="hero">
       <h1>Who are you looking for?</h1>
       <p>Describe the player, the system and the budget. An agent searches five leagues, and the data has the final say.</p>
+      <div class="hero-dock-slot">
       <div class="composer-dock" id="dock">
         <form class="composer" id="composer">
           <label class="sr-only" for="q">Describe the player you need</label>
@@ -24,6 +33,7 @@
           <button class="send" id="send" type="submit" aria-label="Send" disabled></button>
         </form>
         <div class="composer-hint" id="hint">&nbsp;</div>
+      </div>
       </div>
       <div class="suggest" id="suggest" aria-label="Examples"></div>
     </section>

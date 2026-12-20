@@ -21,6 +21,9 @@ import re
 import unicodedata
 from typing import Dict, List, Optional, Tuple
 
+from analysis.standing import (REGULAR, counting_seasons, established, meets_team_role, recent,
+                               short_season_note, team_role_reason)
+from data_sources.availability import risk_from
 from analysis.calibre import LEVEL_FLOOR, LEVEL_LABEL, calibre, meets_level
 from analysis.league_normalizer import apply_league_tax
 from analysis.tactical_fit import statistical_rating
@@ -82,7 +85,6 @@ def _club_key(name: str) -> str:
     return " ".join(_CLUB_NOISE.sub(" ", re.sub(r"[^a-z0-9 ]", " ", s)).split())
 
 
-PROVEN_MINUTES = 1500      # "established / proven / experienced": a regular last season
 
 
 # Brief position words -> Transfermarkt positions a player must start at (forecast.config.POSITIONS),
@@ -133,8 +135,10 @@ async def check(p: ProposedCandidate, c: SearchConstraints) -> Tuple[Optional[Ca
     stats = await ctx.find_player(p.name, p.team)
     if stats is None:
         return None, "not found in the latest available top-5 league data"
-    if stats["minutes_played"] < c.min_minutes:
-        return None, f"only {stats['minutes_played']} minutes (< {c.min_minutes})"
+    seasons = await standing_of(stats["name"], stats["team"])
+    if stats["minutes_played"] < c.min_minutes and not (len(seasons) > 1 and seasons[1]["minutes"] >= REGULAR):
+        # A short last season after a regular one (an injury) passes with a note in the report.
+        return None, f"only {stats['minutes_played']} minutes last season (< {c.min_minutes})"
     if not position_matches(stats["understat_position"], c.position):
         return None, f"plays {stats['understat_position']!r}, not a {c.position}"
     if c.target_leagues and stats["league"] not in c.target_leagues:
@@ -158,6 +162,10 @@ async def check(p: ProposedCandidate, c: SearchConstraints) -> Tuple[Optional[Ca
     club = market.get("current_club") or (stats["team"] if "," not in stats["team"] else "")
     if c.target_team and club and same_club(club, c.target_team):
         return None, f"already plays for {c.target_team}"
+
+    refused, profile_notes = profile_checks(c, market)
+    if refused:
+        return None, refused
 
     value = market.get("market_value_eur") or None
     if c.budget_max_m and value and value > c.budget_max_m:
@@ -193,9 +201,94 @@ async def check(p: ProposedCandidate, c: SearchConstraints) -> Tuple[Optional[Ca
         # The stats are from an older season (Understat down, an older cache): show his club now.
         # Not for current-season stats, where Transfermarkt's club can be a loanee's parent club.
         cand.team = club
-    if c.experience == "proven" and stats["minutes_played"] < PROVEN_MINUTES:
-        return None, f"only {stats['minutes_played']} minutes last season; not established (< {PROVEN_MINUTES})"
+    if c.experience == "proven" and seasons and not established(seasons):
+        mins = " and ".join(f"{s['minutes']}" for s in seasons)
+        return None, f"not established: {mins} league minutes over his last {len(seasons)} season(s)"
+    if c.experience == "proven" and not seasons and stats["minutes_played"] < REGULAR:
+        return None, f"not established: {stats['minutes_played']} league minutes last season"
+    fit_role = meets_team_role(seasons, c.team_role)
+    if fit_role is False:
+        return None, team_role_reason(seasons, c.team_role)
+    note = short_season_note(seasons)
+    if note:
+        cand.notes.append(note)
+    cand.notes.extend(profile_notes)
+    if c.durability == "durable":
+        av = await ctx.availability(cand.tm_id)
+        if av and risk_from(av["seasons"]) > DURABLE_MAX_RISK:
+            s0 = av["seasons"][0]
+            return None, (f"not durable: in the squad for {s0['in_squad']} of {s0['games']} domestic games "
+                          f"in {s0['season']} (longest absence {s0['longest_absence']})")
+    if seasons:
+        cand.team_rank = min(s["gi_rank"] for s in counting_seasons(seasons))
     return cand, ""
+
+
+DURABLE_MAX_RISK = 4.0          # availability risk (data_sources.availability): about 80%+ of squads
+CAPPED = 5                     # international caps for "a full international"
+
+
+def expiring_by(today) -> str:
+    """'Contract running down': ends by the summer after next at the latest (Dec 2026 -> 2028-06-30)."""
+    return f"{today.year + (2 if today.month >= 7 else 1)}-06-30"
+
+
+def _country(s: str) -> str:
+    s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode().lower()
+    return {"korea, south": "south korea", "turkiye": "turkey", "cote d'ivoire": "ivory coast",
+            "usa": "united states", "united states of america": "united states"}.get(s.strip(), s.strip())
+
+
+def profile_checks(c: SearchConstraints, market: Dict) -> Tuple[str, List[str]]:
+    """Foot, height, nationality, contract and caps from the Transfermarkt profile.
+    A known mismatch rejects; an unknown value passes with a note saying it wasn't checked."""
+    from datetime import date
+    notes: List[str] = []
+    foot = market.get("foot")
+    if c.foot != "any":
+        if foot is None:
+            notes.append(f"Preferred foot unknown (asked: {c.foot})")
+        elif foot != c.foot and foot != "both":
+            return f"{foot}-footed, not {c.foot}-footed", notes
+    height = market.get("height_cm")
+    if c.min_height_cm:
+        if height is None:
+            notes.append(f"Height unknown (asked: {c.min_height_cm} cm+)")
+        elif height < c.min_height_cm:
+            return f"{height} cm, under {c.min_height_cm} cm", notes
+    if c.nationalities:
+        nat = market.get("nationality")
+        wanted = {_country(n) for n in c.nationalities}
+        if nat is None:
+            notes.append("Nationality unknown")
+        elif _country(nat) not in wanted:
+            return f"{nat}, not {', '.join(c.nationalities)}", notes
+    end = (market.get("contract_end_date") or "")[:10]
+    if c.contract == "expiring":
+        if not end:
+            notes.append("Contract end unknown")
+        elif end > expiring_by(date.today()):
+            return f"contract runs to {end}, not running down", notes
+    elif c.contract == "gettable":
+        # Whether he would leave isn't in any data: show the contract, which sets how hard a deal is.
+        notes.append(f"Willingness to leave can't be checked from data; contract runs to {end}" if end
+                     else "Willingness to leave and contract end unknown")
+    if c.international == "capped":
+        caps = market.get("international_caps")
+        if caps is None:
+            notes.append("International caps unknown")
+        elif caps < CAPPED:
+            return f"{caps} international caps, not an established international", notes
+    return "", notes
+
+
+async def standing_of(name: str, team: str) -> list:
+    """His last two seasons from the forecast model's table (minutes, goal-involvement rank at his club)."""
+    service = await get_context().forecast()
+    if service is None:
+        return []
+    row = service.find(name, team)
+    return recent(service, row["us_id"]) if row is not None else []
 
 
 async def attach_projection(cand: Candidate, c: SearchConstraints) -> None:
@@ -215,6 +308,8 @@ async def attach_projection(cand: Candidate, c: SearchConstraints) -> None:
     elif isinstance(row.get("tm_sub_position"), str):
         cand.positions = {row["tm_sub_position"]: 1.0}       # no lineup data: his listed position
     cand.calibre = calibre(row.get("elo"), row.get("minutes"), cand.market_value_eur_m, cand.age)
+    tm = row.get("tm_id")
+    cand.tm_id = int(tm) if tm is not None and tm == tm else None
 
     def project_and_score():
         # Defensive rates (tackles, aerials, clearances...) must be joined to both the projection and

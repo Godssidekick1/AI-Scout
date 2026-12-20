@@ -30,30 +30,45 @@ Only fill a field when the request states or clearly implies it; otherwise leave
 "under 25" means max_age 24; "over 28" means min_age 29.
 Give the budget as the user wrote it, in millions, with its currency (do not convert pounds or dollars).
 Supported leagues: premier_league, la_liga, bundesliga, serie_a, ligue_1.
-Pick the role profile closest to what the request describes; set target_team only if a buying club is named."""
+Pick the role profile closest to what the request describes; set target_team only if a buying club is named,
+using the club's full name ("Man City" -> Manchester City, "Spurs" -> Tottenham Hotspur, "Villa" -> Aston Villa).
+A coach named anywhere ("for Arteta", "under Xabi", "Slot's side") is the tactical_system, even without a formation."""
+
+
+FOLLOW_UP = """
+
+This request is a follow-up in the same conversation. The earlier brief is in <earlier_brief>. Unless the
+request clearly starts a different search (another position, or "forget that"), keep everything the
+earlier brief asked for and apply the request on top: "only left-footed ones" adds foot left, "cheaper"
+or "less money" lowers the budget by about a third, "younger" lowers max_age by about three years, "more
+experienced" sets experience proven. Return the full combined brief."""
 
 
 @traced_node("request_parser")
 async def parse_request(state: Dict) -> Dict:
     request = state["user_request"]
+    previous = state.get("previous_request") or ""
     errors = []
 
     if settings.has_gemini():
         try:
             constraints = await llm.structured(
                 SearchConstraints,
-                [SystemMessage(content=PARSER_SYSTEM_PROMPT),
-                 HumanMessage(content=f"<request>{request}</request>")],
+                [SystemMessage(content=PARSER_SYSTEM_PROMPT + (FOLLOW_UP if previous else "")),
+                 HumanMessage(content=(f"<earlier_brief>{previous}</earlier_brief>\n" if previous else "")
+                              + f"<request>{request}</request>")],
                 name="request_parser",
                 temperature=0.0,
             )
         except llm.LLMError as e:
             errors.append(f"request_parser: LLM failed, used keyword fallback ({e})")
-            constraints = fallback_parse(request)
+            constraints = fallback_parse(f"{previous} {request}")
     else:
-        constraints = fallback_parse(request)
+        constraints = fallback_parse(f"{previous} {request}")
 
     c = to_euros(constraints)
+    if c.target_team:
+        c.target_team = CLUB_ALIASES.get(c.target_team.lower().strip(), c.target_team)
     if c.min_age and c.max_age and c.min_age > c.max_age:
         c.min_age, c.max_age = c.max_age, c.min_age
     if c.level in ("world_class", "top_club") and c.price_attitude == "balanced":
@@ -72,6 +87,13 @@ async def parse_request(state: Dict) -> Dict:
         summary += f", level {c.level}"
     if c.experience != "any":
         summary += f", {c.experience}"
+    if c.team_role != "any":
+        summary += f", {c.team_role.replace('_', ' ')} at his club"
+    extras = [f"{c.foot}-footed" if c.foot != "any" else "", f"{c.min_height_cm} cm+" if c.min_height_cm else "",
+              "/".join(c.nationalities), {"expiring": "contract running down", "gettable": "gettable"}.get(c.contract, ""),
+              "durable" if c.durability == "durable" else "", "international" if c.international == "capped" else ""]
+    if any(extras):
+        summary += ", " + ", ".join(e for e in extras if e)
     if c.min_age:
         summary += f", age >= {c.min_age}"
     if c.max_age:
@@ -83,6 +105,20 @@ async def parse_request(state: Dict) -> Dict:
 
 
 _SYMBOL = {"GBP": "£", "USD": "$", "EUR": "€"}
+
+# Nicknames -> the names the data uses, so "Man City" finds the club's style and strength.
+CLUB_ALIASES = {
+    "man city": "Manchester City", "city": "Manchester City", "man utd": "Manchester United",
+    "man united": "Manchester United", "united": "Manchester United", "spurs": "Tottenham",
+    "tottenham hotspur": "Tottenham", "villa": "Aston Villa", "wolves": "Wolverhampton Wanderers",
+    "forest": "Nottingham Forest", "palace": "Crystal Palace", "newcastle united": "Newcastle United",
+    "west ham united": "West Ham", "brighton & hove albion": "Brighton", "brighton and hove albion": "Brighton",
+    "barca": "Barcelona", "barça": "Barcelona", "atleti": "Atletico Madrid", "atletico": "Atletico Madrid",
+    "real": "Real Madrid", "madrid": "Real Madrid", "inter milan": "Inter", "internazionale": "Inter",
+    "milan": "AC Milan", "juve": "Juventus", "psg": "Paris Saint Germain", "paris": "Paris Saint Germain",
+    "bayern": "Bayern Munich", "bvb": "Borussia Dortmund", "dortmund": "Borussia Dortmund",
+    "leverkusen": "Bayer Leverkusen", "gladbach": "Borussia M.Gladbach", "leipzig": "RasenBallsport Leipzig",
+}
 
 
 def to_euros(c: SearchConstraints) -> SearchConstraints:
@@ -163,6 +199,36 @@ def fallback_parse(request: str) -> SearchConstraints:
         experience = "proven"
     elif re.search(r"wonderkid|prospect|high ceiling|one for the future|youngster", req):
         experience = "prospect"
+    team_role = "any"
+    if re.search(r"talisman|main man|focal point|go-to|best (?:goal )?threat|main (?:goal )?threat|the 10 of|"
+                 r"number 10 of|first name on the team ?sheet|carr(?:y|ies) the team|match[- ]winner|"
+                 r"difference[- ]maker|star (?:man|player)|the star of|dominant", req):
+        team_role = "talisman"
+    elif re.search(r"key (?:player|man|attacker)|important player|big part of|one of their best", req):
+        team_role = "key_player"
+    foot = ("both" if re.search(r"two[- ]footed|both feet|ambipedal", req) else
+            "left" if re.search(r"left[- ]foot|leftie|lefty|left footer", req) else
+            "right" if re.search(r"right[- ]foot|right footer", req) else "any")
+    height = None
+    m = re.search(r"(\d)\s*(?:ft|foot|feet|')\s*(\d{1,2})?", req)
+    if m:
+        height = round((int(m.group(1)) * 12 + int(m.group(2) or 0)) * 2.54)
+    elif re.search(r"\btall\b|imposing|\bgiant\b|aerial presence|towering|\bbig\b (?:centre|center|striker|cb)", req):
+        height = 186
+    nations = []
+    if re.search(r"homegrown|home[- ]grown", req):
+        nations = ["England", "Wales", "Scotland", "Northern Ireland", "Republic of Ireland"]
+    elif re.search(r"\benglish\b", req):
+        nations = ["England"]
+    contract = ("expiring" if re.search(r"contract (?:running|winding) down|expiring|final year|on a free|"
+                                        r"free agent|free transfer|bosman|pre-contract|out of contract|"
+                                        r"last year of his (?:deal|contract)", req) else
+                "gettable" if re.search(r"willing to leave|wants? (?:out|a move)|unsettled|pushing for a move|"
+                                        r"gettable|attainable|realistic|pipe dream", req) else "any")
+    durability = "durable" if re.search(r"injury[- ]prone|stays fit|durable|robust|ever[- ]present|"
+                                        r"iron man|plays every (?:game|week)|reliable fitness", req) else "any"
+    international = "capped" if re.search(r"full international|international experience|plays for his "
+                                          r"country|tournament experience|\bcapped\b", req) else "any"
     price = "balanced"
     if re.search(r"bargain|cheap|undervalued|hidden gem|moneyball|shoestring|value for money", req):
         price = "value"
@@ -183,4 +249,6 @@ def fallback_parse(request: str) -> SearchConstraints:
 
     return SearchConstraints(position=position, tactical_system=system, budget_max_m=budget, budget_currency=currency,
                              min_age=min_age, max_age=max_age, target_leagues=sorted(set(leagues)),
-                             level=level, experience=experience, price_attitude=price)
+                             level=level, experience=experience, price_attitude=price, team_role=team_role,
+                             foot=foot, min_height_cm=height, nationalities=nations, contract=contract,
+                             durability=durability, international=international)

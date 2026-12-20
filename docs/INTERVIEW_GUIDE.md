@@ -179,6 +179,7 @@ prints it as a Mermaid diagram.
 | File | What to say |
 |---|---|
 | `calibre.py` | **New.** Level 0-100 = 50% club strength (Elo between 1450 and 1740), 35% market value lifted for age (+35% a year past 27, log scale, €80M+ is full), 15% minutes. Floors: starter 35, top club 58, world class 77. Dias 94, van Dijk 96, Kempf 32, Bell 24. |
+| `standing.py` | **New.** His standing at his club over two seasons: rank for xG + xA (talisman = top 2, key player = top 4) and "established" (a regular season, or 2,400 minutes over two). A short last season after a regular one counts the season before. |
 | `tactical_fit.py` | Weighted feature profiles per tactical system (slot, guardiola, arteta, **alonso**, conte, general) with coverage reported. For defenders the report writer uses role scores instead. |
 | `league_normalizer.py` | Hand-set league coefficients from v1. Still applied to the per-90 stats shown in reports; the fitted model's league effects drive projections. (Honest point: the backtest showed hand-set coefficients lose to the fitted ones.) |
 | `player_comparison.py` | Cosine similarity for "similar players" in a report: numpy, because 10-20 players need no database. |
@@ -189,7 +190,9 @@ prints it as a Mermaid diagram.
 |---|---|
 | `understat_source.py` | League tables per season; falls back to the latest cached season when understat.com shows its maintenance page. `best_match`: fuzzy names, club as tiebreak, and now "every typed word inside a longer name" for middle names, only when unique. `position_matches`, `position_family`. |
 | `transfermarkt_source.py` | Live scraper (age, value, contract, agent, injuries). Currently answers 403. |
-| `transfermarkt_dataset.py` | Fallback: the CC0 Transfermarkt dataset on disk. Big-five players first, then every active player elsewhere (for loanees), but only on an exact-ish name (token sort 95+). |
+| `transfermarkt_dataset.py` | Fallback: the CC0 Transfermarkt dataset on disk. Big-five players first, then every active player elsewhere (for loanees), but only on an exact-ish name (token sort 95+). Also foot, height, nationality and caps, which the verifier checks for briefs like "a tall left-footed English centre-back". |
+| `availability.py` | **New.** Injury risk from lineups: share of his club's domestic games he was in the squad for (last season 60%, the one before 40%), longest absence, plus current FPL status. Built once from the lineups file (~7 s), then cached. |
+| `fpl.py` | **New.** Fantasy Premier League's public API: status and news for every Premier League player, one request cached for six hours. |
 | `news_search.py` | Serper.dev (2,500 free searches a month). |
 | `ea_fc_ratings.py` | FUTWIZ ratings scraper (currently 403; optional). |
 | `base_source.py` | Retrying HTTP helper; after a 401/403 a host is skipped for 600 s so a blocked site doesn't cost a timeout per player. |
@@ -217,7 +220,7 @@ prints it as a Mermaid diagram.
 ### web/, worker/, deploy/
 | File | What to say |
 |---|---|
-| `web/index.html` + `assets/scout.js` | The chat page: streams events, live agent graph, brief line ("aged 29+, ≤ £150M (≈ €175.5M)"), run panel, results. Falls back to recorded demos and says so. |
+| `web/index.html` + `assets/scout.js` | The chat page: chats saved in the browser with a list and "New scouting"; follow-ups refine the last brief and re-check its shortlist; edit and copy on each prompt; a search survives a reload or a dropped connection (it reattaches to the run on the server). Streams events, live agent graph, results. Falls back to recorded demos and says so. |
 | `assets/report.js`, `shortlist.js`, `how.js` | Report page (score breakdown with the real weights, projection ranges, pitch map), shortlist (starred players, stored in the browser), how-it-works page. |
 | `assets/common.js`, `viz.js`, `bg.js`, `style.css` | Header, theme and motion toggle, live/demo detection, exports; pitch and graph drawings; the animated background; styles, including the reduced-motion rule that keeps loaders moving. |
 | `worker/index.js` | Cloudflare Worker: `/api/*` -> `BACKEND_URL` with the visitor's IP header (overwriting any client value), everything else -> static assets; clear 503s when the backend is off. |
@@ -230,6 +233,7 @@ prints it as a Mermaid diagram.
 |---|---|
 | `evals/run_evals.py` | Parse suite (16 golden queries, one a prompt injection) and pipeline suite (schema_valid, unique_rate, constraint_pass, acceptance_rate, latency, tokens, cost), optional LLM-as-judge. |
 | `evals/brief_eval.py` | Hand-written briefs (43 now; 40 at the last recorded run): **reading** failures (misunderstood) vs **results** failures (broke the brief as read). Last report: 38 of 40 fully correct; reading 178/178; results 159/161. |
+| `evals/vocabulary_eval.py` + `vocabulary.json` | 65 briefs in a manager's own words (typos, slang, negation, "the 10 of the club", an injection) and the fields each must produce, run through the real parser: 64/65 fully right. |
 | `evals/hidden_gem_backtest.py` | Refits as of past seasons and checks whether the model's picks broke out, against "last season's best" and "most expensive". |
 | `tests/` | 168 offline tests (fake Gemini, fictional fixtures, synthetic leagues). `test_live_fixes.py` holds a regression test for every live bug in section 10. CI runs them on every push. |
 
@@ -344,9 +348,14 @@ overall = tactical * w_t + output * w_o + level * w_l + character * w_c + value_
 
 - **Tactical fit**: for defenders, a blend of their two role scores weighted by what the system wants
   (possession and back-three sides 65% ball-playing); for others, the system's feature profile.
-- **Output**: the model's projected role score (0 = average in the role -> 50).
+- **Output**: the model's projected role score read as a percentile of players in the role
+  (0 -> 50, +1 SD -> 84). The old linear 50 + 15z kept every star in the 60s, so nobody reached a GO.
 - **Level**: calibre (section 5, `analysis/calibre.py`).
-- **Fitness**: injury record, minus 8 a year past 32 (past 27 on value briefs, for resale).
+- **Fitness**: (10 - injury risk) x 10, minus 8 a year past 32 (past 27 on value briefs, for resale).
+  Injury risk comes from **availability** (`data_sources/availability.py`): the share of his club's
+  domestic games he was in the matchday squad for over two seasons, plus his longest absence, from the
+  Transfermarkt open dataset's lineups; plus Fantasy Premier League's current status (injured, doubtful,
+  with the club's news) for Premier League players. Saka 2024-25: 25 of 39 squads, 13-game absence.
 - **Verdict**: GO at 70+ with low injury risk, CAUTION at 50+, NO-GO below 50 or over budget.
 - The budget is always a hard cap in the verifier; "value for money" is only how cheap a player is
   inside it. That distinction is the fix for the cheap-veterans bug.
@@ -450,6 +459,44 @@ Tell these in STAR form (situation, task, action, result). Each has a regression
   49 s (parse 6, agent 21, verifier 7, checks 12, reports 3), with the same shortlist.
 - **Lesson**: a function's cost depends on how it's called. Code that's fine in an offline build can
   be quadratic in a live loop; profile the real path before optimising.
+
+### 12. Nobody ever got a GO
+- **Symptom**: every player CAUTION, even Kane and Lautaro.
+- **Causes**: injury risk was a default 2 for everyone (transfermarkt.com answers 403, so no injury
+  pages), and role scores were mapped linearly (50 + 15z), so a +1 SD striker scored 65.
+- **Fix**: availability from data already on disk. A game counts if both clubs are in the same domestic
+  league (from `clubs.csv`), so a big club resting players in a cup tie against a lower-league side
+  doesn't count against them. Fantasy Premier League's free API supplies current injuries. Role
+  scores are now read as percentiles.
+- **Check**: calibrated on players whose records I know: Kane 1.9, Gyokeres 1.4, Lautaro 2.8, Dias 4.5,
+  Saka (injured now) 7.7. A Chelsea striker brief now gives Lautaro, Kane, Guirassy and Ferran Torres
+  a GO and leaves Ekitike (Achilles, out) on CAUTION.
+
+### 13. "How are Raphinha, Rodrygo and Brahim not established?"
+- **Symptom**: a Villa brief ("established in La Liga or the Premier League, dominant, the 10 of the
+  club, the best goal threat of the team, willing to leave") rejected Raphinha for 1,424 minutes and
+  passed Phil Foden, Trossard and Rashford.
+- **Causes**: "established" meant 1,500 minutes *last season*, so one injury erased a career; and
+  nothing read "the best goal threat of the team", so a club's 4th-choice attacker passed.
+- **Fix** (`analysis/standing.py`): established = a regular last season or 2,400 minutes over two; a
+  short season after a regular one passes with a note in the report. A new `team_role` field
+  (talisman / key player) is checked against his rank at his own club for xG + xA: talisman = top 2.
+  Foden was 4th at City in both seasons; Saka, Salah, Yamal, Vinicius, Mbeumo and Rogers were 1st or 2nd.
+  "Willing to leave" became a note showing his contract end, not a filter, because no data says
+  whether someone wants to move. A hard filter there removed everyone except Salah.
+- **Result**: Raphinha (GO, 81.6), Salah, Gakpo, then players who are the main threat at their club.
+- **Lesson**: write evals in the user's words. The brief eval had passed; the user's phrasing hadn't
+  been tested. `evals/vocabulary.json` now holds 65 natural briefs (typos, slang, negation,
+  injection) and the fields each must produce: 64/65 read correctly.
+
+### 14. "Connection lost" at 1m 11s
+- **Symptom**: the page said the connection dropped; the same brief, sent straight to the server,
+  finished in 75 s.
+- **Cause**: the quick tunnel resets connections now and then. The search ran inside the HTTP
+  stream, so a reset lost it.
+- **Fix**: the search runs as a task that outlives the stream; its result is kept for 15 minutes at
+  `/api/scout/<run_id>`. The page collects it there if the stream drops, and after a reload it
+  reattaches to a search still running.
 
 ---
 
@@ -589,14 +636,17 @@ Say each in about 30 seconds.
 ## 14. Limitations and what's next
 
 - **Data**: big five only (Understat's coverage); cached seasons while Understat is down; Transfermarkt
-  dataset snapshot (no injuries, so injury risk is a default for everyone); goalkeepers not modelled.
+  dataset snapshot. Availability is a proxy for injuries: a suspension or AFCON also counts as missed,
+  and current injury status exists only for the Premier League (FPL). Goalkeepers not modelled.
+- **Brief words the data can't check**: "willing to leave" (a note with the contract end, not a
+  filter), "homegrown" (approximated by nationality).
 - **Calibre**: favours strong clubs; per-league Elo; floors set by hand.
 - **Scoring**: three hand-set weight sets; value for money still attacking-only.
 - **Speed**: about 50 s a search now, most of it Gemini (the agent's turns, the news reads). Next:
   batch the news reads into one call, and stream progress per player.
 - **Hosting**: depends on my PC being on.
-- **Next**: fit the calibre floors and weights from data; defensive value for money; injury data from a
-  free source; event data for expected threat; leagues beyond the big five once something can verify
+- **Next**: fit the calibre floors and weights from data; defensive value for money; read the target
+  club's own style from data when no coach is named; event data for expected threat; leagues beyond the big five once something can verify
   them.
 
 ---

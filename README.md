@@ -32,7 +32,7 @@ graph TD
 | `request_parser` | LLM, structured | Turns the brief into a validated `SearchConstraints` (role, system, budget, max age, leagues, benchmark). Falls back to keyword rules with no key or on failure. |
 | `player_finder` | **Agent** | Gemini decides which tools to call and when it's done: `find_role_candidates` and `project_player` (the forecast model, when built), `search_league_players`, `get_player_stats`, `get_market_profile`, then `submit_candidates`. It is told to chase value, not names: if candidates are all expensive, search again cheaper or younger. Capped at 8 turns. Independent tool calls in one turn run concurrently. Without a key, a deterministic baseline runs instead (the model's top role scores, or top xGChain/90 without a model). |
 | `verifier` | Deterministic critic | Every proposed name must resolve to a real Understat record, have enough minutes, play the role, be in a target league, and meet age and budget. Rejections are recorded with reasons and fed back to the finder on the next attempt (max 3 attempts). |
-| `background_checker` | Parallel branch | Injury history (Transfermarkt), news (Serper), and a cheap-model structured read of the news for character signals. Card counts from Understat. |
+| `background_checker` | Parallel branch | Availability (how often he was in the matchday squad over two seasons, from Transfermarkt lineups) and current injuries (Fantasy Premier League), news (Serper), and a cheap-model structured read of the news for character signals. Card counts from Understat. |
 | `financial_analyst` | Parallel branch | Market value, contract length, wage estimate, value-for-money and feasibility. Pure Python. |
 | `report_writer` | Join | Joins results by `player_id`, scores, finds similar players, compares to the benchmark player, and writes all executive summaries in one structured call. |
 
@@ -56,7 +56,7 @@ All scores are deterministic and explainable (`agents/report_writer.py`, `analys
 - **Output:** the forecast model's projected role score (0 = an average player in the role -> 50).
 - **Level (calibre):** club strength, age-adjusted market value and minutes, 0-100. A brief's level ("world class", "established", "a regular") is a floor the verifier enforces.
 - **Overall:** the weights depend on how the brief treats price. Quality first ("world class", "money no object"): 25% tactical, 25% output, 30% level, 10% character, 0% value for money, 10% fitness. Balanced and value briefs give value for money 10% and 20%. The budget is always a hard cap.
-- **Fitness:** injury record, less 8 a year past 32 (past 27 on value briefs, for resale).
+- **Fitness:** availability over two seasons and current injury status, less 8 a year past 32 (past 27 on value briefs, for resale).
 - **Verdict:** GO at 70+ with low injury risk, CAUTION at 50+, NO-GO below that or when over budget.
 
 ### State

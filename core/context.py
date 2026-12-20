@@ -20,6 +20,7 @@ from config import settings
 from core.tracing import span
 from data_sources.data_cache import DataCache
 from data_sources.ea_fc_ratings import EAFCRatingsSource
+from data_sources.fpl import FPLSource
 from data_sources.news_search import NewsSearchSource
 from data_sources.transfermarkt_source import TransfermarktSource
 from data_sources.understat_source import UNDERSTAT_LEAGUES, UnderstatSource, best_match, filter_players
@@ -35,6 +36,7 @@ class RunContext:
         self.transfermarkt = TransfermarktSource(cache=market_cache)
         self.ea_fc = EAFCRatingsSource(cache=cache)
         self.news = NewsSearchSource(cache=cache)
+        self.fpl = FPLSource(cache=DataCache(cache_dir=settings.CACHE_DIR, ttl_hours=6))
         self._sem: Optional[asyncio.Semaphore] = None
         self._memo: Dict[str, asyncio.Future] = {}
         self.errors: List[str] = []
@@ -139,6 +141,21 @@ class RunContext:
         if not settings.ENABLE_EA_FC:
             return None
         return await self.once(f"ea:{name.lower()}", "ea_fc", lambda: self.ea_fc.get_player_stats(name))
+
+    async def availability(self, tm_id) -> Optional[Dict]:
+        """Squad presence over the last two seasons (data_sources/availability.py), or None."""
+        if tm_id is None:
+            return None
+
+        async def lookup():
+            from data_sources.availability import get_availability
+            table = await asyncio.to_thread(get_availability)
+            return table.lookup(tm_id) if table else None
+        return await self.once(f"availability:{tm_id}", "availability", lookup)
+
+    async def fpl_status(self, name: str, team: Optional[str] = None) -> Optional[Dict]:
+        """Current Premier League injury status (Fantasy Premier League), or None."""
+        return await self.once(f"fpl:{name.lower()}", "fpl", lambda: self.fpl.status(name, team))
 
     async def news_summary(self, name: str) -> Optional[Dict]:
         if not settings.has_serper():

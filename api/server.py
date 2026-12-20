@@ -26,8 +26,9 @@ import os
 import sys
 import threading
 import time
+import uuid
 from pathlib import Path
-from typing import AsyncIterator, Dict
+from typing import AsyncIterator, Dict, List, Optional
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -85,8 +86,20 @@ def client_ip(request: Request) -> str:
     return h.get("x-scout-client") or h.get("cf-connecting-ip") or (request.client.host if request.client else "?")
 
 
+class PreviousPlayer(BaseModel):
+    name: str = Field(max_length=80)
+    team: str = Field(default="", max_length=80)
+
+
+class PreviousBrief(BaseModel):
+    """A follow-up in the same chat: the brief it refines and that brief's shortlist."""
+    query: str = Field(max_length=MAX_QUERY * 4)
+    players: List[PreviousPlayer] = Field(default_factory=list, max_length=15)
+
+
 class ScoutRequest(BaseModel):
     query: str = Field(min_length=3, max_length=MAX_QUERY)
+    previous: Optional[PreviousBrief] = None
 
 
 def sse(event: Dict) -> str:
@@ -118,6 +131,36 @@ async def demos():
     return out
 
 
+# A run outlives its HTTP stream: the quick tunnel sometimes resets a connection mid-run, and the
+# page then fetches the result from /api/scout/<run_id> instead of losing the search.
+RESULT_TTL = 900.0
+_results: Dict[str, tuple] = {}          # run_id -> (finished_at, final event), or (None, None) while running
+_tasks: set = set()
+
+
+def _prune(now: float) -> None:
+    for k in [k for k, (t, _) in _results.items() if t is not None and now - t > RESULT_TTL]:
+        del _results[k]
+
+
+async def _run(query: str, run_id: str, queue: asyncio.Queue, previous: Optional[Dict] = None) -> None:
+    from agents.scout_workflow import astream_scout
+    final = None
+    try:
+        async for event in astream_scout(query, previous):
+            if event.get("type") == "result":
+                final = event
+            queue.put_nowait(event)
+    except Exception as e:  # noqa: BLE001 - tell the page instead of dropping the connection
+        logger.exception("scout run failed")
+        final = {"type": "error", "message": f"The run failed: {type(e).__name__}: {e}"}
+        queue.put_nowait(final)
+    finally:
+        _results[run_id] = (time.time(), final or {"type": "error", "message": "The run ended without a result."})
+        queue.put_nowait(None)
+        _run_lock.release()
+
+
 @app.post("/api/scout")
 async def scout(req: ScoutRequest, request: Request):
     if _run_lock.locked():
@@ -125,36 +168,40 @@ async def scout(req: ScoutRequest, request: Request):
     reason = quota.refuse(client_ip(request), time.time())
     if reason:
         raise HTTPException(status_code=429, detail=reason)
+    await _run_lock.acquire()               # free (checked above), so this takes it without waiting
+    _prune(time.time())
+    run_id = uuid.uuid4().hex
+    _results[run_id] = (None, None)
+    queue: asyncio.Queue = asyncio.Queue()
+    task = asyncio.create_task(_run(req.query, run_id, queue, req.previous.model_dump() if req.previous else None))
+    _tasks.add(task)
+    task.add_done_callback(_tasks.discard)
 
     async def stream() -> AsyncIterator[str]:
-        from agents.scout_workflow import astream_scout
-        async with _run_lock:
-            yield sse({"type": "start", "query": req.query})
-            events = astream_scout(req.query).__aiter__()
-            pending = asyncio.ensure_future(events.__anext__())
+        yield sse({"type": "start", "query": req.query, "run_id": run_id})
+        while True:
+            # Cloudflare drops a stream that sends nothing for ~100 s (the verifier can be quiet that
+            # long), so send an SSE comment every KEEPALIVE seconds; the page ignores it.
             try:
-                while True:
-                    # Cloudflare drops a stream that sends nothing for ~100 s (the verifier can be quiet that
-                    # long), so send an SSE comment every KEEPALIVE seconds; the page ignores it.
-                    done, _ = await asyncio.wait({pending}, timeout=KEEPALIVE)
-                    if not done:
-                        yield ": keep-alive\n\n"
-                        continue
-                    try:
-                        event = pending.result()
-                    except StopAsyncIteration:
-                        break
-                    yield sse(event)
-                    pending = asyncio.ensure_future(events.__anext__())
-            except Exception as e:  # noqa: BLE001 - tell the page instead of dropping the connection
-                logger.exception("scout run failed")
-                yield sse({"type": "error", "message": f"The run failed: {type(e).__name__}: {e}"})
-            finally:
-                if not pending.done():
-                    pending.cancel()
+                event = await asyncio.wait_for(queue.get(), timeout=KEEPALIVE)
+            except asyncio.TimeoutError:
+                yield ": keep-alive\n\n"
+                continue
+            if event is None:
+                break
+            yield sse(event)
 
     return StreamingResponse(stream(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@app.get("/api/scout/{run_id}")
+async def scout_result(run_id: str):
+    """The final event of a run whose stream dropped: {"status": "running"} until it finishes."""
+    if run_id not in _results:
+        raise HTTPException(status_code=404, detail="Unknown or expired run.")
+    finished, final = _results[run_id]
+    return {"status": "running"} if finished is None else {"status": "done", "event": final}
 
 
 @app.get("/")
@@ -203,6 +250,8 @@ def warm_up() -> None:
         service = ForecastService.load()
         if service is not None:
             service.warm()
+        from data_sources.availability import get_availability
+        get_availability()
 
         async def sources():
             start_context()

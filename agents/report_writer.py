@@ -7,6 +7,7 @@ ONE batched structured call (instead of one call per player).
 """
 
 import json
+import math
 import logging
 from typing import Dict, List
 
@@ -42,6 +43,13 @@ DEFENDER_ROLES = {"CB": ("ball_playing_cb", "stopper_cb"), "FB": ("attacking_ful
 BUILD_UP_SHARE = {"guardiola": 0.65, "arteta": 0.65, "slot": 0.6, "alonso": 0.65, "conte": 0.45, "general": 0.5}
 
 
+def percentile(z: float) -> float:
+    """A role score (standard deviations from an average player in the role) as 0-100: the share of
+    players in the role he beats. 0 -> 50, +0.5 -> 69, +1 -> 84, +1.5 -> 93. The old 50 + 15z put a
+    +1 SD striker at 65 and kept every star in the 50s, so almost nobody reached a GO."""
+    return round(50 * (1 + math.erf(z / math.sqrt(2))), 1)
+
+
 def defender_fit(cand: Dict, tactical_system) -> "tuple | None":
     """(fit 0-100, coverage) for a centre-back or full-back from his role scores, or None."""
     from analysis.tactical_fit import system_key
@@ -50,7 +58,7 @@ def defender_fit(cand: Dict, tactical_system) -> "tuple | None":
         if on_ball in fit and off_ball in fit:
             share = BUILD_UP_SHARE.get(system_key(tactical_system), 0.5)
             blend = share * fit[on_ball] + (1 - share) * fit[off_ball]
-            return round(min(max(50 + 15 * blend, 0), 100), 1), 1.0
+            return percentile(blend), 1.0
     return None
 
 SUMMARY_SYSTEM_PROMPT = """You are a Premier League chief scout.
@@ -94,8 +102,8 @@ async def write_reports(state: Dict) -> Dict:
         if role_score is None and cand.get("role_fit"):
             role_score = max(cand["role_fit"].values())
         if role_score is not None:
-            # The forecast model's role score replaces the raw-stat rating: 0 (average in role) -> 50.
-            stat = round(min(max(50 + 15 * role_score, 0), 100), 1)
+            # The forecast model's role score replaces the raw-stat rating, read as a percentile.
+            stat = percentile(role_score)
         level = cand.get("calibre")
         w = dict(WEIGHT_SETS.get(c.price_attitude, WEIGHTS))
         if level is None:                       # no level known: its weight goes to output
@@ -128,7 +136,7 @@ async def write_reports(state: Dict) -> Dict:
             verdict=verdict(overall, char.injury_risk_score, fin.transfer_feasibility),
             strengths=strengths(cand),
             weaknesses=weaknesses(cand, family),
-            risk_factors=risks(char, fin, cand.get("age")),
+            risk_factors=list(cand.get("notes") or []) + risks(char, fin, cand.get("age")),
             similar_players=[p["name"] for p in engine.find_similar(cand, n=3, exclude_id=pid)],
             benchmark_comparison={benchmark["name"]: cosine_similarity(cand, benchmark)} if benchmark else {},
             key_stats={k: cand.get(k, 0) for k in KEY_STATS},
@@ -231,7 +239,7 @@ def weaknesses(s: Dict, family: str) -> List[str]:
 
 
 def risks(char: CharacterReport, fin: FinancialAssessment, age=None) -> List[str]:
-    out = []
+    out = [line.removeprefix("Now: ") for line in char.injury_history if line.startswith("Now: ")]
     if age and age >= 33:
         out.append(f"Age {int(age)}: a one- or two-season signing with little resale value")
     elif age and age >= 31:

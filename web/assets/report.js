@@ -128,6 +128,9 @@ function render(r, run) {
         <dt>Attitude</dt><dd>${num(r.character_score, 1)} / 10</dd>
         <dt>Injury risk</dt><dd>${num(r.injury_risk, 1)} / 10${(ch.injury_history || []).length ? "" : " <span class='faint'>(no history found)</span>"}</dd>
       </dl>
+      ${(ch.injury_history || []).length ? `<div class="faint" style="font-size:12.5px;margin:-4px 0 12px">
+        ${ch.injury_history.map(esc).join("<br>")}
+        ${(ch.sources || []).includes("transfermarkt_lineups") ? "<br>From matchday squads in the Transfermarkt open dataset: a missed game can also be a suspension or a national-team tournament." : ""}</div>` : ""}
       ${list(r.risk_factors, "warn", "No risks flagged.")}
       ${(ch.discipline_issues || []).length ? `<details style="margin-top:12px;font-size:13.5px"><summary class="muted" style="cursor:pointer">What the news says (${ch.discipline_issues.length})</summary>
         ${list(ch.discipline_issues, "", "")}</details>` : ""}
