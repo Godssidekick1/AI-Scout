@@ -1,89 +1,59 @@
 # Putting AI Scout online with Cloudflare (free)
 
-The site has two halves, and they go online in different ways:
+The live site is the Cloudflare Worker **ai-scout** (`https://ai-scout.chopraayush2005.workers.dev`). Cloudflare deploys it from GitHub on every push to `main`, using [`wrangler.jsonc`](wrangler.jsonc).
 
-| Part | What it is | Where it can run for free |
+| Part | What it is | Where it runs |
 |---|---|---|
-| `web/` | Plain HTML, CSS and JS, plus three recorded runs in `web/demo/` | **Cloudflare Pages.** It is a static site with no build step. |
-| `api/` + agents | Python: FastAPI, LangGraph, pandas, ChromaDB, the forecast model, Gemini calls; one search takes 1.5–5 minutes | **Your own PC**, reached through a **Cloudflare Tunnel**. Cloudflare's own servers can't run it for free (see the end). |
+| `web/` | The pages, plus three recorded runs in `web/demo/` | Cloudflare, as the Worker's static assets. Always on. |
+| [`worker/index.js`](worker/index.js) | Forwards `/api/*` to the Python backend at the `BACKEND_URL` secret | Cloudflare, as part of the same Worker |
+| `api/` + agents | Python: FastAPI, LangGraph, pandas, ChromaDB, the forecast model, Gemini calls; a search takes 1.5–5 minutes | **Your PC**, reached through a free Cloudflare quick tunnel |
 
-The pages ask `/api/health` when they load. If nothing answers, they switch to **Demo** and replay the recorded runs, so the Pages site works with no server at all. This was checked by serving `web/` on its own: the scout replay, cards, reports, shortlist and how page all work, and the only error is the expected 404 from `/api/health`.
+- **While your PC runs `python -m deploy.live`,** the site is **Live** and runs real searches.
+- **The rest of the time,** `/api/*` answers 503. The pages then switch to **Demo**, and every reply says plainly that it is a recording of another brief.
 
 ---
 
-## Part 1: the demo site on Cloudflare Pages
+## Going live (each time)
 
-You get a permanent `https://<name>.pages.dev` address that redeploys whenever you push.
+```powershell
+python -m deploy.live
+```
 
-### Option A: connect the GitHub repo (recommended)
+It:
+1. starts the scout server on port 8000,
+2. opens a quick tunnel with `cloudflared` (this needs no Cloudflare account, and the address is new each time),
+3. sets the Worker's `BACKEND_URL` secret to that address with `wrangler`, so the site picks it up within seconds.
 
-1. Sign in at <https://dash.cloudflare.com> (a free account is enough).
-2. Go to **Workers & Pages → Create → Pages → Connect to Git**. If the screen only offers Workers, look for the "Pages" or "Looking to deploy Pages?" link.
-3. Authorise GitHub and pick **Godssidekick1/AI-Scout**.
-4. Build settings:
-   - Production branch: `main`
-   - Framework preset: **None**
-   - Build command: *(leave empty)*
-   - Build output directory: `web`
-5. Click **Save and Deploy**. The first deploy takes under a minute.
+Press **Ctrl-C** to stop, and the site falls back to the demo. The tunnel only exposes the scout server, not the rest of your PC.
 
-After that, every push to `main` updates the live site. A push to any other branch (such as `build`) gets its own preview URL, so you can check changes before merging.
+### One-time setup
 
-Only the `web/` folder is published. Your Python code, `.env` and caches stay private.
-
-### Option B: deploy from your PC with Wrangler (no Git link)
-
-Node is already installed, so this works without installing anything else:
+```powershell
+winget install --id Cloudflare.cloudflared --exact
+```
 
 ```powershell
 npx wrangler login
 ```
 
-```powershell
-npx wrangler pages deploy web --project-name ai-scout --branch main
-```
-
-The first command opens a browser so you can sign in to Cloudflare. The second uploads `web/` and prints the URL. Run the second one again whenever you want to update the site.
+The second command opens Cloudflare in your browser so you can let wrangler update your Worker. `deploy.live` needs this to set the secret.
 
 ---
 
-## Part 2: live searches through a Cloudflare Tunnel
+## Limits on what visitors can do
 
-A tunnel gives your local server a public HTTPS address. Visitors get the full site with real searches running on your PC and your Gemini key. Nothing gets opened in your router.
+The server is built to be safe to expose:
 
-1. Install cloudflared (one time):
+- **One search at a time.** A second visitor gets "a run is already in progress" (HTTP 429) straight away, so your PC never runs more than one search.
+- **3 searches per visitor per hour and 40 a day in total.** The Worker passes on each visitor's address. Change the limits with the environment variables `SCOUT_RUNS_PER_IP_HOUR` and `SCOUT_RUNS_PER_DAY` (0 means no cap).
+- **Briefs are capped at 600 characters.**
 
-   ```powershell
-   winget install --id Cloudflare.cloudflared
-   ```
-
-2. Start the server as usual:
-
-   ```powershell
-   python -m api.server
-   ```
-
-3. In a second terminal, open a quick tunnel (it needs no account):
-
-   ```powershell
-   cloudflared tunnel --url http://localhost:8000
-   ```
-
-   It prints an address like `https://something-random.trycloudflare.com`. That address serves the whole site in **Live** mode.
-
-Things to know:
-
-- The address only works while your PC, the server and cloudflared are all running, and it changes every time you start cloudflared.
-- Anyone with the link spends **your** Gemini free-tier quota. The server runs one search at a time and tells a second visitor to wait (HTTP 429), so the worst case is a queue, not a bill. Still, share the link only with people you choose.
-- A permanent address such as `scout.yourdomain.com` needs a **named tunnel** and a domain on Cloudflare. The tunnel is free but the domain isn't (around $10 a year), so this guide stops at quick tunnels.
+The worst case is your Gemini free-tier quota running out for the day. It costs money only if billing is enabled on the Google Cloud project behind your API key, so check that in Google AI Studio.
 
 ---
 
-## Why the backend can't run on Cloudflare itself for free
+## Why not a free host in the cloud?
 
-- **Workers (free):** Python Workers can't load this stack (pandas with pyarrow, ChromaDB, lxml, the saved forecast model and the Transfermarkt files on disk). They also cap CPU time per request far below a 1.5–5 minute agent run.
-- **Cloudflare Containers** could run it, but they need the paid Workers plan.
-
-So the free setup is: **Pages for the always-on demo, and a tunnel when you want to show it live.**
-
-A possible next step is to have the Pages site call a tunnel URL when one is running. That needs a small change: an API base URL setting in `web/assets/common.js` and CORS on the server.
+- **Hugging Face Spaces:** Docker Spaces now need a PRO subscription even on the free CPU. Only static Spaces are free. (Tried on 2026-12-20; the upload script `deploy/upload_space.py` is kept in case that changes.)
+- **Cloudflare Workers (free):** Python Workers can't load this stack (pandas with pyarrow, ChromaDB, lxml, the saved model and the data files), and they cap CPU time far below a multi-minute agent run. **Cloudflare Containers** could run it, but they need the paid plan.
+- **A permanent tunnel address** (such as `scout.yourdomain.com`) needs a named tunnel and your own domain on Cloudflare. The domain costs about $10 a year, so the free setup uses quick tunnels and updates the Worker each time.

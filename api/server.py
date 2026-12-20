@@ -22,14 +22,16 @@ import argparse
 import asyncio
 import json
 import logging
+import os
 import sys
+import time
 from pathlib import Path
 from typing import AsyncIterator, Dict
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from fastapi import FastAPI, HTTPException  # noqa: E402
+from fastapi import FastAPI, HTTPException, Request  # noqa: E402
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 from pydantic import BaseModel, Field  # noqa: E402
@@ -44,6 +46,41 @@ MAX_QUERY = 600
 
 app = FastAPI(title="AI Scout", docs_url="/api/docs", redoc_url=None)
 _run_lock = asyncio.Lock()
+
+
+class RunQuota:
+    """Caps on searches when the server is public (through the Cloudflare tunnel): a few per
+    visitor per hour and a total per day, so nobody can keep it busy or drain the Gemini quota.
+    Env overrides: SCOUT_RUNS_PER_IP_HOUR, SCOUT_RUNS_PER_DAY (0 = no cap)."""
+
+    def __init__(self, per_ip_hour: int, per_day: int):
+        self.per_ip_hour, self.per_day = per_ip_hour, per_day
+        self.by_ip: Dict[str, list] = {}
+        self.day, self.today = "", 0
+
+    def refuse(self, ip: str, now: float) -> str:
+        """The reason to refuse a new run, or '' to allow it (and count it)."""
+        day = time.strftime("%Y-%m-%d", time.gmtime(now))
+        if day != self.day:
+            self.day, self.today = day, 0
+        if self.per_day and self.today >= self.per_day:
+            return "Today's free searches are used up. Try again tomorrow, or explore the recorded runs."
+        recent = [t for t in self.by_ip.get(ip, []) if now - t < 3600]
+        if self.per_ip_hour and len(recent) >= self.per_ip_hour:
+            wait = int(3600 - (now - recent[0])) // 60 + 1
+            return f"That's {len(recent)} searches this hour from your connection. Try again in about {wait} minutes."
+        self.by_ip[ip] = recent + [now]
+        self.today += 1
+        return ""
+
+
+quota = RunQuota(int(os.environ.get("SCOUT_RUNS_PER_IP_HOUR", "3")), int(os.environ.get("SCOUT_RUNS_PER_DAY", "40")))
+
+
+def client_ip(request: Request) -> str:
+    # The Cloudflare Worker passes the visitor's address on; Cloudflare itself sets CF-Connecting-IP.
+    h = request.headers
+    return h.get("x-scout-client") or h.get("cf-connecting-ip") or (request.client.host if request.client else "?")
 
 
 class ScoutRequest(BaseModel):
@@ -80,9 +117,12 @@ async def demos():
 
 
 @app.post("/api/scout")
-async def scout(req: ScoutRequest):
+async def scout(req: ScoutRequest, request: Request):
     if _run_lock.locked():
         raise HTTPException(status_code=429, detail="A scouting run is already in progress. Try again in a minute.")
+    reason = quota.refuse(client_ip(request), time.time())
+    if reason:
+        raise HTTPException(status_code=429, detail=reason)
 
     async def stream() -> AsyncIterator[str]:
         from agents.scout_workflow import astream_scout
@@ -109,6 +149,12 @@ async def not_found(request, exc):
     if request.url.path.startswith("/api/"):
         return JSONResponse({"detail": "Not found"}, status_code=404)
     return FileResponse(WEB / "404.html", status_code=404)
+
+
+@app.api_route("/api/{rest:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)
+async def api_not_found(rest: str):
+    # Without this the static mount below answers unknown /api paths with the HTML 404 page.
+    return JSONResponse({"detail": "Not found"}, status_code=404)
 
 
 app.mount("/", StaticFiles(directory=WEB, html=True), name="web")

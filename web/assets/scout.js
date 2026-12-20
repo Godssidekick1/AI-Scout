@@ -34,8 +34,8 @@ health().then(h => {
   live = !!(h && h.gemini);
   hint.textContent = live
     ? "Live: runs the real agent on free data. A search takes two to five minutes."
-    : (h ? "Demo: the server has no GOOGLE_API_KEY, so this replays a recorded run."
-         : "Demo: no server found, so this replays a recorded run. Start one with python -m api.server.");
+    : (h ? "Demo: the search server has no Gemini key yet, so a brief replays one of three recorded runs."
+         : "Demo: the search server is offline or waking up, so a brief replays one of three recorded runs. Reload in a minute for a live search.");
 });
 
 // ── composer ──────────────────────────────────────────────────
@@ -251,7 +251,8 @@ async function runQuery(q) {
   field.burst();
   setTimeout(() => { trace.classList.add("collapsed"); head.setAttribute("aria-expanded", "false"); }, 1400);
 
-  const run = { id: demo ? demo.id : `run-${Date.now().toString(36)}`, query: q, result, at: new Date().toISOString() };
+  const run = { id: demo ? demo.id : `run-${Date.now().toString(36)}`, query: q, result, at: new Date().toISOString(),
+                demoQuery: demo ? demo.query : null };
   store.saveRun(run);
   history.replaceState(null, "", `?run=${encodeURIComponent(run.id)}`);
   await renderAnswer(msg, run, { animate: true, proposed });
@@ -289,7 +290,13 @@ async function renderAnswer(msg, run, { animate = false, proposed = 0 } = {}) {
 
   const res = msg.querySelector(".results");
   const fresh = freshness(result.errors || []);
+  const demoQ = run.demoQuery || DEMOS.find(d => d.id === run.id)?.query;
+  const demoNote = !demoQ ? ""
+    : (run.query || "").trim() !== demoQ.trim()
+      ? `<b>Recorded demo, not your brief.</b> The search server is offline right now, so this replays a saved run of “${esc(demoQ)}”. Reload in a minute and try again for a live search.`
+      : `<b>Recorded demo.</b> The search server is offline right now, so this replays a saved run of this brief.`;
   res.innerHTML = `
+    ${demoNote ? `<div class="note" style="margin-top:12px">${ICON.warn}<span>${demoNote}</span></div>` : ""}
     ${fresh ? `<div class="note" style="margin-top:12px">${ICON.warn}<span>${fresh}</span></div>` : ""}
     ${reps.length ? `
     <div class="results-head">

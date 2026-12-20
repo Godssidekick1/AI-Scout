@@ -1,0 +1,16 @@
+// Cloudflare Workers config, used by the Git-connected build ("npx wrangler deploy").
+// The site (web/) is served as static assets; /api/* runs worker/index.js, which forwards
+// to the Python backend. BACKEND_URL is a Worker secret, set by `python -m deploy.live`
+// when it opens a tunnel from your PC (secrets survive Git deploys). See DEPLOY.md.
+{
+  "name": "ai-scout",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-16",
+  "assets": {
+    "directory": "./web",
+    "binding": "ASSETS",
+    "not_found_handling": "404-page",
+    "run_worker_first": ["/api/*"]
+  },
+  "observability": { "enabled": true }
+}

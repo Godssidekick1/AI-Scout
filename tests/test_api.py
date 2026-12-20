@@ -61,4 +61,18 @@ def test_health_and_pages():
         h = client.get("/api/health").json()
         assert {"gemini", "news", "forecast_model", "busy"} <= set(h)
         assert client.get("/").status_code == 200
-        assert client.get("/api/nope").status_code == 404
+        nope = client.get("/api/nope")
+        assert nope.status_code == 404 and nope.headers["content-type"].startswith("application/json")
+        assert client.get("/nope").headers["content-type"].startswith("text/html")
+
+
+def test_run_quota_limits_each_visitor_and_the_day():
+    from api.server import RunQuota
+    q = RunQuota(per_ip_hour=2, per_day=3)
+    t = 1_800_000_000.0
+    assert q.refuse("a", t) == "" and q.refuse("a", t + 1) == ""
+    assert "this hour" in q.refuse("a", t + 2)            # third from the same visitor within the hour
+    assert q.refuse("b", t + 3) == ""                      # another visitor still gets one
+    assert "Today's" in q.refuse("c", t + 4)               # day cap of 3 reached
+    assert q.refuse("a", t + 86_400) == ""                 # next day, an hour later: allowed again
+    assert RunQuota(0, 0).refuse("a", t) == ""             # 0 = no cap
