@@ -206,8 +206,8 @@ function scoreBars(r) {
     ["level", "Level", r.calibre],
     ["character", "Character", r.character_score * 10],
     ["financial", "Value for money", r.financial_viability],
-    ["fitness", "Fitness and age", Math.max((10 - r.injury_risk) * 10 - 8 * Math.max(0, (r.age || 0) - 32), 0)],
+    ["fitness", "Fitness and age", Math.max((10 - r.injury_risk) * 10 - 8 * Math.max(0, (r.age || 0) - (w.decline_from || 32)), 0)],
   ];
-  return parts.filter(([k]) => (w[k] || 0) > 0)
+  return parts.filter(([k]) => (w[k] || 0) > 0 && k !== "decline_from")
     .map(([k, label, v]) => bar(`${label} · ${Math.round(w[k] * 100)}%`, v ?? 0));
 }

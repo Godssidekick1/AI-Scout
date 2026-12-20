@@ -399,3 +399,27 @@ def test_defender_fit_comes_from_defensive_roles_not_attacking_stats():
     fit, cov = defender_fit({"role_fit": {"ball_playing_cb": 1.0, "stopper_cb": 0.0}}, "Guardiola possession")
     assert cov == 1.0 and fit == round(50 + 15 * 0.65, 1)
     assert defender_fit({"xGChain_p90": 0.5}, None) is None
+
+
+def test_winger_brief_rejects_central_midfielders_by_where_they_start():
+    # Live run: a "winger" brief returned Stoeger, Lo Celso and Pablo Torre (Understat "M" fits any midfielder).
+    from agents.verifier import fine_positions, position_share
+    wing = fine_positions("winger")
+    assert position_share({"Central Midfield": 0.8, "Left Winger": 0.2}, wing) == 0.2      # < 0.3: rejected
+    assert position_share({"Right Winger": 0.6, "Attacking Midfield": 0.4}, wing) == 0.6
+    assert position_share({}, wing) is None                                                  # no lineups: no check
+    assert fine_positions("centre-back") == ("Centre-Back",) and fine_positions("forward") is None
+
+
+def test_a_name_without_its_middle_name_still_matches():
+    from data_sources.understat_source import best_match
+    rows = [{"name": "Jonathan Christian David", "team": "Juventus"},
+            {"name": "Gabriel Jesus", "team": "Arsenal"}, {"name": "Gabriel Martinelli", "team": "Arsenal"}]
+    assert best_match("Jonathan David", rows)["team"] == "Juventus"
+    assert best_match("Gabriel", rows) is None                       # one word: never a guess
+
+
+def test_value_briefs_mark_down_players_past_27():
+    from agents.report_writer import fitness
+    assert fitness(2, 31) == 80 and fitness(2, 31, 27) == 80 - 8 * 4
+    assert fitness(2, 35) == 80 - 24

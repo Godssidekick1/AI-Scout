@@ -106,7 +106,8 @@ async def write_reports(state: Dict) -> Dict:
             + (level or 0) * w.get("level", 0)
             + char.attitude_score * 10 * w["character"]
             + fin.value_for_money_score * w["financial"]
-            + fitness(char.injury_risk_score, cand.get("age")) * w["fitness"], 1)
+            + fitness(char.injury_risk_score, cand.get("age"), 27 if c.price_attitude == "value" else 32)
+            * w["fitness"], 1)
 
         reports.append(ScoutingReport(
             player_id=pid,
@@ -140,7 +141,7 @@ async def write_reports(state: Dict) -> Dict:
             positions=cand.get("positions") or {},
             calibre=level,
             role_fit=cand.get("role_fit") or {},
-            score_weights=w,
+            score_weights={**w, "decline_from": 27 if c.price_attitude == "value" else 32},
             data_sources=sorted(set(cand.get("sources", []) + char.sources)),
         ))
 
@@ -178,11 +179,12 @@ def value_gaps(candidates: List[Dict], fins: Dict) -> Dict[str, float]:
     return {i: round(float(g), 2) for i, g in zip(ids, gaps) if g == g}
 
 
-def fitness(injury_risk: float, age) -> float:
-    """0-100: injury record, less 8 a year past 32 (decline and the risk of a short career at the club)."""
+def fitness(injury_risk: float, age, decline_from: int = 32) -> float:
+    """0-100: injury record, less 8 a year past `decline_from`: 32 for decline and a short career at the
+    club, 27 for a value brief, where a player past 27 has little resale value left."""
     base = (10 - injury_risk) * 10
     if age:
-        base -= 8 * max(0, int(age) - 32)
+        base -= 8 * max(0, int(age) - decline_from)
     return max(base, 0.0)
 
 

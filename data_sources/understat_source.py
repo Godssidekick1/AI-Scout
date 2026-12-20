@@ -268,4 +268,19 @@ def best_match(name: str, rows: List[Dict], team: Optional[str] = None, min_scor
             score += 5
         if score > best_score:
             best, best_score = p, score
-    return best if best_score >= min_score else None
+    if best_score >= min_score:
+        return best
+    # Every typed word inside a longer listed name: "Jonathan David" is "Jonathan Christian David" in
+    # Understat. Two words at least, and one such player (or one at the given club), never a guess.
+    words = set(_fold(name).split())
+    if len(words) < 2:
+        return None
+    hits = [p for p in rows if words <= set(_fold(p["name"]).split())]
+    if team and len(hits) > 1:
+        hits = [p for p in hits if p.get("team") and fuzz.partial_ratio(team.lower(), p["team"].lower()) >= 80]
+    return hits[0] if len({p["name"] for p in hits}) == 1 else None
+
+
+def _fold(s: str) -> str:
+    import unicodedata
+    return "".join(ch for ch in unicodedata.normalize("NFKD", s.lower()) if not unicodedata.combining(ch))

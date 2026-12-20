@@ -65,7 +65,9 @@ Start with find_role_candidates, passing min_level when the brief asks for a lev
 # What to aim for, from how the brief reads (SearchConstraints.level / experience / price_attitude).
 INTENT = {
     "value": "The brief wants value: prefer high role_score with positive value_gap; if most candidates are "
-             "expensive or obvious, call it again with a lower max_value_m.",
+             "expensive or obvious, call it again with a lower max_value_m. Value means resale too: prefer players "
+             "26 and under who are not household names. A well-known 30-plus veteran is the wrong answer for a "
+             "'hidden gem' even when cheap; pass max_age 26 first, and loosen it only if that finds too few.",
     "balanced": "Balance quality and price: role_score and calibre first, value_gap as a tiebreak.",
     "quality_first": "The brief wants the best player the budget can buy, not a bargain: rank by calibre and "
                      "role_score, ignore value_gap, and propose established players at strong clubs. A cheap "
@@ -196,9 +198,12 @@ def rank_for_level(df, min_level: Optional[str], limit: int):
 
 
 def build_tools(service=None, target_team: Optional[str] = None,
-                brief_level: Optional[str] = None) -> List[StructuredTool]:
-    """brief_level: the level the brief asked for; the role search applies it even when the agent forgets."""
+                brief_level: Optional[str] = None, brief_position: Optional[str] = None) -> List[StructuredTool]:
+    """brief_level / brief_position: what the brief asked for; the role search applies them even when the
+    agent forgets (a 'winger' search no longer returns central midfielders who share the role's group)."""
+    from agents.verifier import fine_positions
     ctx = get_context()
+    wanted_positions = fine_positions(brief_position or "")
     brief_level = brief_level if brief_level in ("starter", "top_club", "world_class") else None
 
     async def search_league_players(league: str, position: str, sort_by: str = "xGChain_p90",
@@ -226,7 +231,8 @@ def build_tools(service=None, target_team: Optional[str] = None,
         pool = 200 if min_level else limit
         df = await asyncio.to_thread(service.candidates, role, pool, target_team, max_age,
                                      max_value_m * 1e6 if max_value_m else None, settings.MIN_MINUTES_FLOOR,
-                                     leagues or None, min_age=min_age, age_on=date.today())
+                                     leagues or None, min_age=min_age, age_on=date.today(),
+                                     sub_positions=wanted_positions, min_position_share=0.3)
         df = rank_for_level(add_calibre(df, service), min_level, limit)
         if df is None or df.empty:
             return "No players match. Loosen the filters (a lower min_level, or more leagues)."
@@ -306,7 +312,7 @@ def forecast_help(c: SearchConstraints) -> str:
 
 async def run_agent(c: SearchConstraints, rejected: List[Dict], have: set) -> List[ProposedCandidate]:
     service = await get_context().forecast()
-    tools = build_tools(service, c.target_team, c.level)
+    tools = build_tools(service, c.target_team, c.level, c.position)
     by_name = {t.name: t for t in tools}
     chat = llm.get_chat_model(settings.GEMINI_MODEL, temperature=0.3)
     model = chat.bind_tools(tools)
@@ -372,6 +378,7 @@ async def run_agent(c: SearchConstraints, rejected: List[Dict], have: set) -> Li
 
 
 async def baseline_search(c: SearchConstraints, exclude: set) -> List[ProposedCandidate]:
+    from agents.verifier import fine_positions
     """Deterministic fallback. With the forecast model: the best projected players for the role,
     within age and budget. Without it: top performers by xGChain/90 in the role."""
     ctx = get_context()
@@ -381,7 +388,8 @@ async def baseline_search(c: SearchConstraints, exclude: set) -> List[ProposedCa
         level = c.level if c.level in LEVEL_FLOOR and LEVEL_FLOOR[c.level] > 0 else None
         df = await asyncio.to_thread(service.candidates, c.role, 200 if level else n, c.target_team, c.max_age,
                                      c.budget_max_m * 1e6 if c.budget_max_m else None, c.min_minutes,
-                                     c.target_leagues or None, exclude, min_age=c.min_age, age_on=date.today())
+                                     c.target_leagues or None, exclude, min_age=c.min_age, age_on=date.today(),
+                                     sub_positions=fine_positions(c.position), min_position_share=0.3)
         df = rank_for_level(add_calibre(df, service), level, n)
         if df is not None and not df.empty:
             return [ProposedCandidate(name=r["name"], team=r["team"],

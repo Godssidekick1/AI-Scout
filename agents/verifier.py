@@ -83,6 +83,35 @@ def _club_key(name: str) -> str:
 PROVEN_MINUTES = 1500      # "established / proven / experienced": a regular last season
 
 
+# Brief position words -> Transfermarkt positions a player must start at (forecast.config.POSITIONS),
+# checked against where he lined up over the last two seasons. Understat's "M" or "F M" can't tell a
+# winger from a central midfielder: a "winger" brief returned Stoeger, Lo Celso and Pablo Torre.
+_FINE_POSITIONS = [
+    (r"wing[- ]?back", ("Left-Back", "Right-Back", "Left Midfield", "Right Midfield", "Left Winger", "Right Winger")),
+    (r"full[- ]?back|left[- ]?back|right[- ]?back|\blb\b|\brb\b", ("Left-Back", "Right-Back")),
+    (r"cent(?:re|er)[- ]?(?:back|half)|\bcb\b|central defender", ("Centre-Back",)),
+    (r"defensive mid|holding|anchor|\bdm\b|\bcdm\b|number 6", ("Defensive Midfield", "Central Midfield")),
+    (r"attacking mid|number 10|\bcam\b|\bam\b|playmaker", ("Attacking Midfield", "Second Striker",
+                                                         "Left Winger", "Right Winger")),
+    (r"wing|wide (?:forward|player)|\blw\b|\brw\b", ("Left Winger", "Right Winger", "Left Midfield", "Right Midfield")),
+    (r"central mid|box[- ]to[- ]box|\bcm\b|number 8", ("Central Midfield", "Defensive Midfield", "Attacking Midfield")),
+    (r"striker|cent(?:re|er)[- ]forward|number 9|\bst\b|\bcf\b", ("Centre-Forward", "Second Striker")),
+]
+MIN_POSITION_SHARE = 0.3
+
+
+def fine_positions(position: str) -> Optional[Tuple[str, ...]]:
+    p = (position or "").lower()
+    return next((subs for pat, subs in _FINE_POSITIONS if re.search(pat, p)), None)
+
+
+def position_share(positions: Dict[str, float], wanted: Tuple[str, ...]) -> Optional[float]:
+    """Share of his recent starts at the wanted positions, or None without lineup data."""
+    if not positions:
+        return None
+    return round(sum(v for k, v in positions.items() if k in wanted), 2)
+
+
 def stale_season(season: str) -> bool:
     """True for stats older than last season ('2024-25' when the season now is 2026-27)."""
     try:
@@ -153,6 +182,11 @@ async def check(p: ProposedCandidate, c: SearchConstraints) -> Tuple[Optional[Ca
         shown = "unknown" if cand.calibre is None else f"{cand.calibre:.0f}"
         return None, (f"level {shown} below {LEVEL_LABEL.get(c.level, c.level)} "
                       f"(needs {LEVEL_FLOOR[c.level]:.0f}: club strength, value, minutes)")
+    wanted = fine_positions(c.position)
+    share = position_share(cand.positions, wanted) if wanted else None
+    if share is not None and share < MIN_POSITION_SHARE:
+        where = ", ".join(f"{k} {v:.0%}" for k, v in list(cand.positions.items())[:2])
+        return None, f"plays {c.position} in only {share:.0%} of his starts ({where})"
     if club and not same_club(club, cand.team) and stale_season(cand.season):
         # The stats are from an older season (Understat down, an older cache): show his club now.
         # Not for current-season stats, where Transfermarkt's club can be a loanee's parent club.
