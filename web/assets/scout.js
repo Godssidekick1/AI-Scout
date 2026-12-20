@@ -455,11 +455,7 @@ function detail(r, run) {
       <div class="muted" style="font-size:13px">${esc(club(r.team))} · ${esc(league(r.league))} · ${esc(r.season)} · age ${r.age ?? "–"}</div>
       ${r.why_recommended ? `<p class="why">“${esc(r.why_recommended)}”</p>` : ""}
       <div class="bars">
-        ${bar("Tactical fit", r.tactical_fit_score)}
-        ${bar("Output", r.statistical_rating)}
-        ${bar("Character", r.character_score * 10)}
-        ${bar("Value", r.financial_viability)}
-        ${bar("Fitness", (10 - r.injury_risk) * 10)}
+        ${scoreParts(r).map(([label, v]) => bar(label, v)).join("")}
       </div>
       ${r.executive_summary ? `<p class="muted" style="font-size:13.5px;margin:0 0 12px">${esc(r.executive_summary)}</p>` : ""}
       <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -520,3 +516,19 @@ thread.addEventListener("keydown", e => {
   });
   await renderAnswer(msg, run, { animate: false });
 })();
+
+// The parts of the overall score with the weights this brief used (a "world class" brief scores level
+// and ignores price). Older saved runs have no weights: the original fixed split.
+function scoreParts(r) {
+  const w = r.score_weights && Object.keys(r.score_weights).length ? r.score_weights
+    : { tactical: 0.30, statistical: 0.25, character: 0.20, financial: 0.15, fitness: 0.10 };
+  const decline = w.decline_from || 32;
+  return [
+    ["tactical", "Tactical fit", r.tactical_fit_score],
+    ["statistical", "Output", r.statistical_rating],
+    ["level", "Level", r.calibre],
+    ["character", "Character", r.character_score * 10],
+    ["financial", "Value for money", r.financial_viability],
+    ["fitness", "Fitness and age", Math.max((10 - r.injury_risk) * 10 - 8 * Math.max(0, (r.age || 0) - decline), 0)],
+  ].filter(([k]) => (w[k] || 0) > 0).map(([k, label, v]) => [`${label} · ${Math.round(w[k] * 100)}%`, v ?? 0]);
+}
