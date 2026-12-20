@@ -45,6 +45,7 @@ class ScoutingState(TypedDict, total=False):
 
     # Report writer
     scouting_reports: List[Dict]
+    club_style: Dict                        # the buying club's style from data, when no system was named
 
     # Metadata
     messages: Annotated[List[str], operator.add]

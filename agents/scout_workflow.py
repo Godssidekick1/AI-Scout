@@ -61,6 +61,7 @@ def _result(final: Dict, trace, ctx) -> Dict:
     logger.info("Workflow complete: %d reports", len(reports))
     return {
         "constraints": final.get("constraints", {}),
+        "club_style": final.get("club_style"),
         "reports": reports,
         "candidates_verified": len(final.get("candidates", [])),
         "rejected": final.get("rejected", []),
@@ -95,7 +96,7 @@ def _step_detail(node: str, update: Dict) -> Dict:
         key = "character_reports" if node == "background_checker" else "financial_assessments"
         return {"players": len(update.get(key, {}))}
     if node == "report_writer":
-        return {"reports": len(update.get("scouting_reports", []))}
+        return {"reports": len(update.get("scouting_reports", [])), "style": update.get("club_style")}
     return {}
 
 

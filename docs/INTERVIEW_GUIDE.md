@@ -179,6 +179,7 @@ prints it as a Mermaid diagram.
 | File | What to say |
 |---|---|
 | `calibre.py` | **New.** Level 0-100 = 50% club strength (Elo between 1450 and 1740), 35% market value lifted for age (+35% a year past 27, log scale, €80M+ is full), 15% minutes. Floors: starter 35, top club 58, world class 77. Dias 94, van Dijk 96, Kempf 32, Bell 24. |
+| `club_style.py` | **New.** The buying club's style from its team totals, as league z-scores: possession (0.6 build-up share + 0.4 dominance; the blend stops a side with little of the ball looking patient), chance quality, assisted share. Turns into tactical-fit weights and a centre-back's ball-playing share; also told to the agent and the summary writer. |
 | `standing.py` | **New.** His standing at his club over two seasons: rank for xG + xA (talisman = top 2, key player = top 4) and "established" (a regular season, or 2,400 minutes over two). A short last season after a regular one counts the season before. |
 | `tactical_fit.py` | Weighted feature profiles per tactical system (slot, guardiola, arteta, **alonso**, conte, general) with coverage reported. For defenders the report writer uses role scores instead. |
 | `league_normalizer.py` | Hand-set league coefficients from v1. Still applied to the per-90 stats shown in reports; the fitted model's league effects drive projections. (Honest point: the backtest showed hand-set coefficients lose to the fitted ones.) |
@@ -348,6 +349,10 @@ overall = tactical * w_t + output * w_o + level * w_l + character * w_c + value_
 
 - **Tactical fit**: for defenders, a blend of their two role scores weighted by what the system wants
   (possession and back-three sides 65% ball-playing); for others, the system's feature profile.
+  When the brief names a club but no coach or system, the club's own style is read from its data
+  (`analysis/club_style.py`: possession = build-up share and dominance, xG per shot, share of chances
+  made by a pass) and tilts the profile: City come out patient and possession-heavy (ball-playing
+  share 0.65), Getafe and Union Berlin direct (0.35-0.39), Villa balanced. A named system wins.
 - **Output**: the model's projected role score read as a percentile of players in the role
   (0 -> 50, +1 SD -> 84). The old linear 50 + 15z kept every star in the 60s, so nobody reached a GO.
 - **Level**: calibre (section 5, `analysis/calibre.py`).
@@ -645,8 +650,8 @@ Say each in about 30 seconds.
 - **Speed**: about 50 s a search now, most of it Gemini (the agent's turns, the news reads). Next:
   batch the news reads into one call, and stream progress per player.
 - **Hosting**: depends on my PC being on.
-- **Next**: fit the calibre floors and weights from data; defensive value for money; read the target
-  club's own style from data when no coach is named; event data for expected threat; leagues beyond the big five once something can verify
+- **Next**: fit the calibre floors and weights from data; defensive value for money; pressing and
+  defensive style for club profiles (needs defensive data for every league); event data for expected threat; leagues beyond the big five once something can verify
   them.
 
 ---

@@ -324,9 +324,12 @@ async def find_players(state: Dict) -> Dict:
     }
 
 
-def forecast_help(c: SearchConstraints) -> str:
+def forecast_help(c: SearchConstraints, style: Optional[Dict] = None) -> str:
     intent = INTENT.get(c.price_attitude, INTENT["balanced"])
     extra = [LEVEL_HELP[c.level]] if c.level in LEVEL_HELP else []
+    if style:
+        extra.append(f"No coach named, so this is how {style['team']} play, read from their data: {style['label']}. "
+                     "Prefer players whose output suits that.")
     if c.experience == "proven":
         extra.append("Experience asked: established regulars over the last two seasons (1500+ minutes last "
                      "season, or 2400 over two), not breakthrough players. An injury-hit last season after a "
@@ -354,6 +357,8 @@ async def run_agent(c: SearchConstraints, rejected: List[Dict], have: set) -> Li
     except (TypeError, ValueError, NotImplementedError):
         must_submit = model
 
+    from agents.report_writer import target_style
+    style = await target_style(c)
     task = {"constraints": c.model_dump(), "season": settings.UNDERSTAT_SEASON}
     if rejected:
         task["already_rejected"] = rejected[-20:]
@@ -361,7 +366,7 @@ async def run_agent(c: SearchConstraints, rejected: List[Dict], have: set) -> Li
         task["already_accepted"] = sorted(have)
     messages: List[BaseMessage] = [
         SystemMessage(content=FINDER_SYSTEM_PROMPT.format(n=settings.MAX_CANDIDATES,
-                                                          forecast_help=forecast_help(c) if service else "")),
+                                                          forecast_help=forecast_help(c, style) if service else "")),
         HumanMessage(content=json.dumps(task)),
     ]
 

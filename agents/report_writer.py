@@ -9,12 +9,13 @@ ONE batched structured call (instead of one call per player).
 import json
 import math
 import logging
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from analysis.player_comparison import PlayerComparisonEngine, cosine_similarity
-from analysis.tactical_fit import statistical_rating, tactical_fit
+from analysis.club_style import club_style
+from analysis.tactical_fit import statistical_rating, system_key, tactical_fit, weighted_score
 from config import settings
 from core import llm
 from core.context import get_context
@@ -50,13 +51,15 @@ def percentile(z: float) -> float:
     return round(50 * (1 + math.erf(z / math.sqrt(2))), 1)
 
 
-def defender_fit(cand: Dict, tactical_system) -> "tuple | None":
-    """(fit 0-100, coverage) for a centre-back or full-back from his role scores, or None."""
+def defender_fit(cand: Dict, tactical_system, share: Optional[float] = None) -> "tuple | None":
+    """(fit 0-100, coverage) for a centre-back or full-back from his role scores, or None.
+    share: the ball-playing share from the buying club's own style, when no system is named."""
     from analysis.tactical_fit import system_key
     fit = cand.get("role_fit") or {}
     for on_ball, off_ball in DEFENDER_ROLES.values():
         if on_ball in fit and off_ball in fit:
-            share = BUILD_UP_SHARE.get(system_key(tactical_system), 0.5)
+            if share is None:
+                share = BUILD_UP_SHARE.get(system_key(tactical_system), 0.5)
             blend = share * fit[on_ball] + (1 - share) * fit[off_ball]
             return percentile(blend), 1.0
     return None
@@ -81,6 +84,7 @@ async def write_reports(state: Dict) -> Dict:
     fins = state.get("financial_assessments", {})
     family = position_family(c.position)
     errors: List[str] = []
+    style = await target_style(c)
 
     engine = PlayerComparisonEngine()
     for cand in candidates:
@@ -96,7 +100,8 @@ async def write_reports(state: Dict) -> Dict:
         char = CharacterReport.model_validate(chars.get(pid) or {"player_id": pid, "player_name": cand["name"]})
         fin = FinancialAssessment.model_validate(fins.get(pid) or {"player_id": pid, "player_name": cand["name"]})
 
-        fit, coverage = defender_fit(cand, c.tactical_system) or tactical_fit(cand, c.tactical_system)
+        fit, coverage = (defender_fit(cand, c.tactical_system, style and style["build_up_share"])
+                         or (weighted_score(cand, style["weights"]) if style else tactical_fit(cand, c.tactical_system)))
         stat = statistical_rating(cand, family)
         role_score = cand.get("role_score")
         if role_score is None and cand.get("role_fit"):
@@ -158,7 +163,7 @@ async def write_reports(state: Dict) -> Dict:
     summaries: Dict[str, str] = {}
     if reports and settings.has_gemini():
         try:
-            summaries = await summarise(reports, c)
+            summaries = await summarise(reports, c, style)
         except llm.LLMError as e:
             errors.append(f"report_writer: summaries failed, used templates ({e})")
     for r in reports:
@@ -167,7 +172,19 @@ async def write_reports(state: Dict) -> Dict:
     top = reports[0] if reports else None
     msg = (f"Wrote {len(reports)} reports. Top: {top.player_name} ({top.overall_score}/100, {top.verdict})"
            if top else "No verified candidates to report on.")
-    return {"scouting_reports": [r.model_dump() for r in reports], "messages": [msg], "errors": errors}
+    out = {"scouting_reports": [r.model_dump() for r in reports], "messages": [msg], "errors": errors}
+    if style:
+        out["club_style"] = style
+    return out
+
+
+async def target_style(c: SearchConstraints) -> Optional[Dict]:
+    """The buying club's style from its own data (analysis.club_style), used for tactical fit when the brief
+    names a club but no coach or system. A named system wins: the brief says how they will play."""
+    if not c.target_team or system_key(c.tactical_system) != "general":
+        return None
+    service = await get_context().forecast()
+    return club_style(service, c.target_team) if service is not None else None
 
 
 def value_gaps(candidates: List[Dict], fins: Dict) -> Dict[str, float]:
@@ -263,7 +280,7 @@ def risks(char: CharacterReport, fin: FinancialAssessment, age=None) -> List[str
     return out or ["No major risk factors identified"]
 
 
-async def summarise(reports: List[ScoutingReport], c: SearchConstraints) -> Dict[str, str]:
+async def summarise(reports: List[ScoutingReport], c: SearchConstraints, style: Optional[Dict] = None) -> Dict[str, str]:
     facts = [{
         "player_id": r.player_id, "name": r.player_name, "age": r.age, "team": r.team, "league": r.league,
         "verdict": r.verdict, "overall": r.overall_score, "tactical_fit": r.tactical_fit_score,
@@ -274,7 +291,8 @@ async def summarise(reports: List[ScoutingReport], c: SearchConstraints) -> Dict
     out = await llm.structured(
         ExecutiveSummaries,
         [SystemMessage(content=SUMMARY_SYSTEM_PROMPT),
-         HumanMessage(content=tool_json({"system": c.tactical_system or "general", "position": c.position,
+         HumanMessage(content=tool_json({"system": c.tactical_system or (f"{style['team']}'s style, from its data: {style['label']}"
+                                                    if style else "general"), "position": c.position,
                                          "players": facts}))],
         name="report_writer.summaries",
         temperature=0.3,

@@ -591,6 +591,7 @@ function nodeLine(e, line) {
   } else if (e.node === "verifier") {
     line(`${(d.verified || []).length} confirmed, ${(d.rejected || []).length} rejected`);
   } else if (e.node === "report_writer") {
+    if (d.style) line(`No coach named, so tactical fit uses how ${esc(club(d.style.team))} play, from their data: ${esc(d.style.label)}`);
     line(`Wrote ${d.reports} report${d.reports === 1 ? "" : "s"}`);
   } else if (e.node === "background_checker") {
     line(`Background checked for ${d.players} players`);

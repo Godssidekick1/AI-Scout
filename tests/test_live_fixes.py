@@ -578,3 +578,25 @@ def test_follow_up_merges_into_the_earlier_brief_without_gemini():
                                      "previous_request": "a centre-back for arsenal, up to 50m"}))
     c = out["constraints"]
     assert c["foot"] == "left" and c["budget_max_m"] == 50 and "centre" in c["position"]
+
+
+# ── Club style from data when no coach is named ───────────────
+def test_club_style_tilts_tactical_weights():
+    from analysis.club_style import describe, weights_for
+    possession, direct = weights_for(2, 1, 0), weights_for(-2, -1, -1)
+    assert possession["xGBuildup_p90"] > direct["xGBuildup_p90"]
+    assert direct["shots_p90"] > possession["shots_p90"] and direct["ea_pace"] > possession["ea_pace"]
+    assert min(direct.values()) >= 0.2
+    assert describe(1.9, 1.0, 0).startswith("possession-heavy, patient build-up; works the ball")
+    assert describe(-2, -1, -1).startswith("direct, quick to attack; takes a lot of shots from range")
+
+
+def test_named_system_wins_over_club_style():
+    import asyncio
+    from agents.report_writer import target_style
+    from core.context import start_context
+    from models.llm_schemas import SearchConstraints
+    start_context()
+    named = SearchConstraints(position="winger", target_team="Liverpool", tactical_system="Arne Slot 4-3-3")
+    assert asyncio.run(target_style(named)) is None
+    assert asyncio.run(target_style(SearchConstraints(position="winger"))) is None
