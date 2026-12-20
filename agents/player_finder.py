@@ -19,6 +19,7 @@ top players by Understat output in the requested role.
 import asyncio
 import json
 import logging
+from datetime import date
 from typing import Dict, List, Literal, Optional
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
@@ -28,7 +29,7 @@ from pydantic import BaseModel, Field
 from config import settings
 from core import llm
 from core.context import get_context
-from core.tracing import span, traced_node
+from core.tracing import emit, span, traced_node
 from data_sources.understat_source import UNDERSTAT_LEAGUES
 from models.llm_schemas import LeagueKey, RoleKey, SearchConstraints
 from models.player_data import ProposedCandidate
@@ -111,7 +112,8 @@ def projection_dict(row) -> Dict:
 def _forecast_row(row) -> Dict:
     value = row.get("market_value_eur")
     return {"name": row["name"], "team": row["team"], "league": row["league"],
-            "age": None if row["age"] != row["age"] else round(float(row["age"]), 1),
+            "age": (int(row["age_now"]) if row.get("age_now") == row.get("age_now") and row.get("age_now") is not None
+                    else None if row["age"] != row["age"] else round(float(row["age"]), 1)),
             "market_value_m": None if value != value or value is None else round(float(value) / 1e6, 1),
             "role_score": row.get("role_score"), "value_gap": row.get("value_gap"),
             "style_similarity": row.get("style_similarity"), "projection_next_season": projection_dict(row)}
@@ -130,7 +132,7 @@ def build_tools(service=None, target_team: Optional[str] = None) -> List[Structu
         return json.dumps({**_compact(p), "league": p["league"]}) if p else f"'{name}' not found in top-5 league data."
 
     async def get_market_profile(name: str, team: Optional[str] = None) -> str:
-        m = await ctx.market_profile(name)
+        m = await ctx.market_profile(name, team)
         if not m:
             return f"No market profile found for '{name}'."
         return json.dumps({k: m.get(k) for k in ("name", "age", "market_value_eur", "contract_end_date")})
@@ -141,7 +143,8 @@ def build_tools(service=None, target_team: Optional[str] = None) -> List[Structu
     async def find_role_candidates(role: str, max_age: Optional[int] = None, max_value_m: Optional[float] = None,
                                    leagues: Optional[List[str]] = None, limit: int = 12) -> str:
         df = await asyncio.to_thread(service.candidates, role, limit, target_team, max_age,
-                                     max_value_m * 1e6 if max_value_m else None, 600, leagues or None)
+                                     max_value_m * 1e6 if max_value_m else None, settings.MIN_MINUTES_FLOOR,
+                                     leagues or None, age_on=date.today())
         if df is None or df.empty:
             return "No players match. Loosen the filters."
         return json.dumps([_forecast_row(r) for _, r in df.iterrows()], default=str)
@@ -210,7 +213,14 @@ async def run_agent(c: SearchConstraints, rejected: List[Dict], have: set) -> Li
     service = await get_context().forecast()
     tools = build_tools(service, c.target_team)
     by_name = {t.name: t for t in tools}
-    model = llm.get_chat_model(settings.GEMINI_MODEL, temperature=0.3).bind_tools(tools)
+    chat = llm.get_chat_model(settings.GEMINI_MODEL, temperature=0.3)
+    model = chat.bind_tools(tools)
+    # On the last turn only submit_candidates is offered, and a tool call is required, so the agent
+    # always hands in its best list instead of running out of turns mid-search.
+    try:
+        must_submit = chat.bind_tools([by_name["submit_candidates"]], tool_choice="any")
+    except (TypeError, ValueError, NotImplementedError):
+        must_submit = model
 
     task = {"constraints": c.model_dump(), "season": settings.UNDERSTAT_SEASON}
     if rejected:
@@ -224,8 +234,16 @@ async def run_agent(c: SearchConstraints, rejected: List[Dict], have: set) -> Li
     ]
 
     nudged = False
+    last = settings.FINDER_MAX_TOOL_STEPS - 1
     for step in range(settings.FINDER_MAX_TOOL_STEPS):
-        ai: AIMessage = await llm.invoke_with_tools(model, messages, name=f"player_finder.step{step + 1}")
+        final = step == last
+        if final:
+            messages.append(HumanMessage(content="Last turn: call submit_candidates now with the best players "
+                                                 "you have found so far."))
+        elif step == last - 2:
+            messages.append(HumanMessage(content="Three turns left. Finish checking and get ready to submit."))
+        ai: AIMessage = await llm.invoke_with_tools(must_submit if final else model, messages,
+                                                    name=f"player_finder.step{step + 1}")
         messages.append(ai)
 
         if not ai.tool_calls:
@@ -237,7 +255,11 @@ async def run_agent(c: SearchConstraints, rejected: List[Dict], have: set) -> Li
 
         submit = next((tc for tc in ai.tool_calls if tc["name"] == "submit_candidates"), None)
         if submit:
-            return SubmitArgs.model_validate(submit["args"]).candidates
+            picks = SubmitArgs.model_validate(submit["args"]).candidates
+            emit({"type": "agent_submit", "step": step + 1, "players": [p.name for p in picks]})
+            return picks
+        for tc in ai.tool_calls:
+            emit({"type": "agent_tool", "step": step + 1, "tool": tc["name"], "args": tc.get("args", {})})
 
         async def run(tc) -> ToolMessage:
             tool = by_name.get(tc["name"])
@@ -262,7 +284,7 @@ async def baseline_search(c: SearchConstraints, exclude: set) -> List[ProposedCa
     if service is not None and c.role:
         df = await asyncio.to_thread(service.candidates, c.role, settings.MAX_CANDIDATES * 2, c.target_team, c.max_age,
                                      c.budget_max_m * 1e6 if c.budget_max_m else None, c.min_minutes,
-                                     c.target_leagues or None, exclude)
+                                     c.target_leagues or None, exclude, age_on=date.today())
         if df is not None and not df.empty:
             return [ProposedCandidate(name=r["name"], team=r["team"],
                                       reason=f"Projected role score {r['role_score']:+.2f} for {c.role} (model)")

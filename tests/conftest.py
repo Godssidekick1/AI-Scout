@@ -88,6 +88,9 @@ def offline(monkeypatch, tmp_path, tm_calls):
     monkeypatch.setattr(settings, "GOOGLE_API_KEY", "")
     monkeypatch.setattr(settings, "SERPER_API_KEY", "")
     monkeypatch.setattr(settings, "LLM_CACHE", False)
+    monkeypatch.setattr(settings, "LLM_REQUESTS_PER_MINUTE", 0)   # fake Gemini: no pacing
+    from data_sources import base_source
+    monkeypatch.setattr(base_source, "_refused_until", {})
     monkeypatch.setattr(settings, "MAX_CANDIDATES", 10)
     monkeypatch.setattr(settings, "MIN_VERIFIED_CANDIDATES", 5)
     monkeypatch.setattr(settings, "FINDER_MAX_ATTEMPTS", 3)
@@ -133,7 +136,8 @@ class FakeToolModel:
         self.turn = 0
         self.seen: List[List] = []
 
-    def bind_tools(self, tools):
+    def bind_tools(self, tools, **kwargs):
+        self.bound = [getattr(t, "name", t) for t in tools]
         return self
 
     async def ainvoke(self, messages):

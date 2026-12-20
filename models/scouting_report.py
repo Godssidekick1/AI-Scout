@@ -71,4 +71,6 @@ class ScoutingReport(BaseModel):
     character_report: Optional[CharacterReport] = None
     financial_assessment: Optional[FinancialAssessment] = None
     executive_summary: str = ""
+    why_recommended: str = ""                        # the finder agent's own one-line reason
+    positions: Dict[str, float] = Field(default_factory=dict)   # {Transfermarkt position: share of starts}
     data_sources: List[str] = Field(default_factory=list)

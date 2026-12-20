@@ -67,3 +67,5 @@ class Candidate(BaseModel):
     projection: Dict[str, float] = Field(default_factory=dict)   # pred_/lo_/hi_<metric>, expected_minutes
     role_score: Optional[float] = None                            # 0 = average player in the role
     value_gap: Optional[float] = None                             # 0.5 = output suggests worth 50% more than price
+    # Where he actually started over the last two seasons: {Transfermarkt position: share of starts}.
+    positions: Dict[str, float] = Field(default_factory=dict)

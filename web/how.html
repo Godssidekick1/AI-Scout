@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How it works · AI Scout</title>
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Instrument+Serif&family=JetBrains+Mono:wght@400&display=swap">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <canvas id="field" aria-hidden="true"></canvas>
+  <main class="page wrap" style="padding-bottom:40px">
+    <section class="how-hero">
+      <h1>One agent, and a lot of checking</h1>
+      <p>Language models know a lot of names and are unreliable with numbers. So here the model proposes players, and plain code checks every one against the data before it reaches you.</p>
+    </section>
+
+    <div class="card big-graph graph" id="big-graph"></div>
+    <p class="faint" style="text-align:center;font-size:12.5px;margin:10px 0 0">The run, step by step. ✦ marks the only agent.</p>
+
+    <div class="steps" id="steps">
+      <article class="card step">
+        <div class="n">1</div>
+        <div><h3>Read the brief</h3><p>One model call turns your sentence into constraints: position, role, system, age, budget, leagues and the buying club. A floor of 600 minutes stops tiny samples from topping the list.</p></div>
+        <span class="kind">One LLM call</span>
+      </article>
+      <article class="card step agent">
+        <div class="n">2</div>
+        <div><h3>Finder agent</h3><p>Gemini works in a loop and chooses its own next step. It can ask the forecast model for a role, search a league, or look up a player, for up to eight turns. Then it has to commit to a list of names, each with a reason.</p></div>
+        <span class="kind agent">Agent</span>
+      </article>
+      <article class="card step">
+        <div class="n">3</div>
+        <div><h3>Verifier</h3><p>Every name must exist in the league data, have enough minutes, play the role, fit the age and budget, and not already play for the buying club. If fewer than five survive, the reasons go back to the agent for another try, up to three times.</p></div>
+        <span class="kind">Plain code</span>
+      </article>
+      <article class="card step">
+        <div class="n">4</div>
+        <div><h3>Background and money, side by side</h3><p>A news search reads for attitude and discipline. Transfermarkt data gives the value, contract and agent. Both run at the same time.</p></div>
+        <span class="kind">LLM + code</span>
+      </article>
+      <article class="card step">
+        <div class="n">5</div>
+        <div><h3>Reports</h3><p>The score is fixed arithmetic: tactical fit 30%, output 25%, character 20%, value 15%, fitness 10%. The model only writes the summary, and only from the facts it is given.</p></div>
+        <span class="kind">Code + one LLM call</span>
+      </article>
+    </div>
+
+    <div class="stat-row">
+      <div class="card stat"><b>16%</b><span>more accurate than “same as last season” on seasons the model never saw. 21% for players who changed club.</span></div>
+      <div class="card stat"><b>13</b><span>positions on the pitch view, from real lineups: every place a player has actually started.</span></div>
+      <div class="card stat"><b>€0</b><span>for data and models. Free sources and Gemini's free tier, paced to stay inside it.</span></div>
+    </div>
+
+    <section class="card section" style="margin-top:6px">
+      <h2>Where the data comes from</h2>
+      <div class="sources">
+        <div class="src"><div>Understat<small>xG, xA, shots, minutes for the top five leagues. Currently down, so runs use the latest saved season.</small></div><span class="verdict CAUTION">Cached</span></div>
+        <div class="src"><div>Transfermarkt open dataset<small>Age, value, contract, agent and lineups (for the pitch view). The live site blocks scripts.</small></div><span class="verdict GO">Working</span></div>
+        <div class="src"><div>premierleague.com and legaseriea.it<small>Defensive counters for the current season.</small></div><span class="verdict GO">Working</span></div>
+        <div class="src"><div>ClubElo<small>Team strength for the forecast model.</small></div><span class="verdict CAUTION">Cached</span></div>
+        <div class="src"><div>Serper news search<small>Character and discipline. Optional: needs a free key.</small></div><span class="verdict GO">Optional</span></div>
+      </div>
+    </section>
+
+    <section class="card section" style="margin-top:16px">
+      <h2>What it does not do yet</h2>
+      <ul class="list warn">
+        <li>No injury history. The site that had it blocks scripts, so injury risk stays at a neutral default.</li>
+        <li>Bundesliga and Ligue 1 stats are from 2024-25 until a current free source is connected.</li>
+        <li>A live search takes two to five minutes. Most of that is the forecast model and the free tier's rate limit.</li>
+      </ul>
+    </section>
+
+    <p style="text-align:center;margin-top:34px"><a class="btn primary" href="index.html">Try a search</a></p>
+  </main>
+  <script type="module" src="assets/how.js"></script>
+</body>
+</html>

@@ -20,8 +20,10 @@ import hashlib
 import json
 import logging
 import random
+import re
 import time
-from typing import Awaitable, Callable, Dict, List, Optional, Tuple, Type, TypeVar
+from collections import deque
+from typing import Awaitable, Callable, Deque, Dict, List, Optional, Tuple, Type, TypeVar
 
 from langchain_core.messages import AIMessage, BaseMessage
 from pydantic import BaseModel
@@ -72,13 +74,72 @@ def _llm_cache() -> DataCache:
     return _cache
 
 
+class RateLimiter:
+    """At most `per_minute` calls in any sliding window of `window_s` seconds. Waits instead of
+    failing, so a run on the free tier slows down a little rather than hitting 429s."""
+
+    def __init__(self, per_minute: int, window_s: float = 60.0):
+        self.per_minute = per_minute
+        self.window_s = window_s
+        self.calls: Deque[float] = deque()
+        self.lock = asyncio.Lock()
+
+    async def acquire(self) -> float:
+        """Take a slot; returns the seconds waited."""
+        if self.per_minute <= 0:
+            return 0.0
+        waited = 0.0
+        async with self.lock:
+            while True:
+                now = time.monotonic()
+                while self.calls and now - self.calls[0] >= self.window_s:
+                    self.calls.popleft()
+                if len(self.calls) < self.per_minute:
+                    self.calls.append(now)
+                    return waited
+                pause = self.window_s - (now - self.calls[0]) + 0.05
+                waited += pause
+                await asyncio.sleep(pause)
+
+
+_limiters: Dict[Tuple[str, int], RateLimiter] = {}
+
+
+def rate_limiter(model: Optional[str]) -> RateLimiter:
+    """One limiter per model (the free-tier limit is per model) and per event loop."""
+    try:
+        loop_id = id(asyncio.get_running_loop())
+    except RuntimeError:
+        loop_id = 0
+    key = (model or settings.GEMINI_MODEL, loop_id)
+    lim = _limiters.get(key)
+    if lim is None or lim.per_minute != settings.LLM_REQUESTS_PER_MINUTE:
+        lim = _limiters[key] = RateLimiter(settings.LLM_REQUESTS_PER_MINUTE)
+    return lim
+
+
+_RETRY_IN = re.compile(r"retry in ([\d.]+)\s*s|retryDelay'?\"?:\s*'?\"?([\d.]+)s", re.IGNORECASE)
+
+
+def suggested_retry_delay(text: str) -> Optional[float]:
+    """The wait Gemini asks for on a per-minute 429 ('Please retry in 33.2s' / retryDelay '33s')."""
+    m = _RETRY_IN.search(text or "")
+    if not m:
+        return None
+    return float(m.group(1) or m.group(2))
+
+
 async def with_retries(fn: Callable[[], Awaitable[R]], what: str,
-                       attempts: Optional[int] = None) -> Tuple[R, int]:
-    """Run `fn` with exponential backoff + jitter. Returns (result, attempts_used)."""
+                       attempts: Optional[int] = None, model: Optional[str] = None) -> Tuple[R, int]:
+    """Run `fn` with exponential backoff + jitter. Returns (result, attempts_used).
+    With `model`, each attempt is paced by that model's rate limiter, and a 429 that says how long
+    to wait is waited out (up to LLM_MAX_RATE_WAIT_S) instead of the short backoff."""
     attempts = attempts or settings.LLM_MAX_RETRIES
     last: Optional[BaseException] = None
     for i in range(1, attempts + 1):
         try:
+            if model is not None:
+                await rate_limiter(model).acquire()
             return await asyncio.wait_for(fn(), timeout=settings.LLM_TIMEOUT_S), i
         except (AttributeError, ImportError, TypeError, NameError) as e:
             # a broken or outdated install, or a code bug: retrying cannot help
@@ -96,6 +157,9 @@ async def with_retries(fn: Callable[[], Awaitable[R]], what: str,
             if i == attempts:
                 break
             delay = min(8.0, 0.5 * 2 ** (i - 1)) + random.uniform(0, 0.25)
+            asked = suggested_retry_delay(text) if ("RESOURCE_EXHAUSTED" in text or "429" in text) else None
+            if asked is not None:
+                delay = min(asked, settings.LLM_MAX_RATE_WAIT_S) + random.uniform(0.2, 1.0)
             logger.warning("%s failed (attempt %d/%d): %s; retrying in %.1fs", what, i, attempts, e, delay)
             await asyncio.sleep(delay)
     raise LLMError(f"{what} failed after {attempts} attempts: {last}") from last
@@ -137,7 +201,14 @@ async def structured(schema: Type[T], messages: List[BaseMessage], *, name: str,
         return out
 
     t0 = time.perf_counter()
-    out, used = await with_retries(call, name)
+    try:
+        out, used = await with_retries(call, name, model=model)
+    except LLMError as e:
+        # a model closed to this key (gemini-2.5-flash-lite for new keys, Dec 2026): use the main model
+        if "not available to this key" not in str(e) or model == settings.GEMINI_MODEL:
+            raise
+        logger.warning("%s: %s is not available to this key; using %s", name, model, settings.GEMINI_MODEL)
+        return await structured(schema, messages, name=name, model=settings.GEMINI_MODEL, temperature=temperature)
     tin, tout = _usage(out.get("raw"))
     trace.record_llm(name, model, tin, tout, (time.perf_counter() - t0) * 1000, attempts=used)
 
@@ -153,7 +224,7 @@ async def invoke_with_tools(bound_model, messages: List[BaseMessage], *, name: s
     """One turn of a tool-calling conversation, with retries and accounting."""
     model = model or settings.GEMINI_MODEL
     t0 = time.perf_counter()
-    msg, used = await with_retries(lambda: bound_model.ainvoke(messages), name)
+    msg, used = await with_retries(lambda: bound_model.ainvoke(messages), name, model=model)
     tin, tout = _usage(msg)
     current_trace().record_llm(name, model, tin, tout, (time.perf_counter() - t0) * 1000, attempts=used)
     return msg

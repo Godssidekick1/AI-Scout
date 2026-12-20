@@ -1,0 +1,291 @@
+"""Fixes from the 20 Dec 2026 live run: Understat season fallback, Gemini pacing and retry waits,
+the Transfermarkt dataset fallback."""
+
+import asyncio
+import gzip
+import time
+from datetime import date
+
+import pytest
+
+from config import settings
+from core import llm
+from core.context import RunContext
+from data_sources.data_cache import DataCache
+from data_sources.transfermarkt_dataset import DatasetProfiles, age_on
+from data_sources.transfermarkt_source import TransfermarktSource
+from data_sources.understat_source import UnderstatSource
+from tests.conftest import UNDERSTAT_FIXTURE, run
+
+
+# ── Understat: latest cached season when this one is missing ───
+@pytest.fixture
+def understat_down(monkeypatch):
+    async def down(self, league):
+        return []
+    monkeypatch.setattr(UnderstatSource, "_fetch_league_raw", down)
+
+
+def test_falls_back_to_latest_cached_season(understat_down):
+    cache = DataCache(cache_dir=settings.CACHE_DIR)
+    cache.set("understat:league:EPL:2025", {"players": UNDERSTAT_FIXTURE["premier_league"]})
+    src = UnderstatSource(cache=cache, season=2026)
+    rows = run(src.league_players("premier_league"))
+    assert len(rows) == len(UNDERSTAT_FIXTURE["premier_league"])
+    assert {r["season"] for r in rows} == {"2025-26"}          # rows say which season they are
+    assert src.fallback_seasons == {"premier_league": 2025}
+
+
+def test_no_fallback_beyond_the_limit(understat_down, monkeypatch):
+    monkeypatch.setattr(settings, "UNDERSTAT_FALLBACK_SEASONS", 2)
+    cache = DataCache(cache_dir=settings.CACHE_DIR)
+    cache.set("understat:league:EPL:2023", {"players": UNDERSTAT_FIXTURE["premier_league"]})
+    src = UnderstatSource(cache=cache, season=2026)
+    assert run(src.league_players("premier_league")) == []
+    assert src.fallback_seasons == {}
+
+
+def test_run_context_reports_the_fallback(understat_down, monkeypatch):
+    monkeypatch.setattr(settings, "UNDERSTAT_SEASON", 2026)
+    DataCache(cache_dir=settings.CACHE_DIR).set("understat:league:EPL:2025",
+                                                {"players": UNDERSTAT_FIXTURE["premier_league"]})
+    ctx = RunContext()
+    rows = run(ctx.league("premier_league"))
+    assert rows
+    assert any("using the cached 2025-26 season" in e for e in ctx.errors)
+
+
+def test_history_loader_still_gets_exact_seasons(understat_down):
+    """forecast history calls _fetch_league_raw per season: no silent substitution there."""
+    cache = DataCache(cache_dir=settings.CACHE_DIR)
+    cache.set("understat:league:EPL:2025", {"players": UNDERSTAT_FIXTURE["premier_league"]})
+    assert run(UnderstatSource(cache=cache, season=2026)._fetch_league_raw("premier_league")) == []
+
+
+# ── Gemini: wait as long as a 429 asks, pace under the limit ──
+GEMINI_429 = ("429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'Quota exceeded for metric: "
+              "generate_content_free_tier_requests, limit: 15 ... Please retry in 33.25s.', 'details': "
+              "[{'@type': 'type.googleapis.com/google.rpc.RetryInfo', 'retryDelay': '33s'}]}}")
+
+
+def test_suggested_retry_delay():
+    assert llm.suggested_retry_delay(GEMINI_429) == 33.25
+    assert llm.suggested_retry_delay("{'retryDelay': '12s'}") == 12.0
+    assert llm.suggested_retry_delay("500 internal error") is None
+
+
+def test_rate_limited_call_waits_as_asked(monkeypatch):
+    waits, calls = [], {"n": 0}
+    real_sleep = asyncio.sleep
+
+    async def fake_sleep(s):
+        waits.append(s)
+        await real_sleep(0)
+    monkeypatch.setattr(llm.asyncio, "sleep", fake_sleep)
+
+    async def flaky():
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError(GEMINI_429)
+        return "ok"
+
+    result, used = run(llm.with_retries(flaky, "x", attempts=3))
+    assert (result, used) == ("ok", 2)
+    assert 33.25 <= waits[0] <= 34.5                  # not the 0.5 s backoff
+
+
+def test_rate_wait_is_capped(monkeypatch):
+    monkeypatch.setattr(settings, "LLM_MAX_RATE_WAIT_S", 5.0)
+    waits = []
+
+    async def fake_sleep(s):
+        waits.append(s)
+    monkeypatch.setattr(llm.asyncio, "sleep", fake_sleep)
+
+    async def always():
+        raise RuntimeError(GEMINI_429)
+    with pytest.raises(llm.LLMError):
+        run(llm.with_retries(always, "x", attempts=2))
+    assert waits and waits[0] <= 6.0
+
+
+def test_daily_quota_still_fails_fast():
+    async def daily():
+        raise RuntimeError("429 RESOURCE_EXHAUSTED GenerateRequestsPerDayPerProjectPerModel-FreeTier")
+    with pytest.raises(llm.LLMError, match="daily quota"):
+        run(llm.with_retries(daily, "x", attempts=3))
+
+
+def test_rate_limiter_paces_calls():
+    async def go():
+        lim = llm.RateLimiter(per_minute=2, window_s=0.2)
+        t0 = time.monotonic()
+        for _ in range(3):
+            await lim.acquire()
+        return time.monotonic() - t0
+    assert run(go()) >= 0.18                          # the third call waited for the window
+
+
+def test_rate_limiter_off():
+    assert run(llm.RateLimiter(per_minute=0).acquire()) == 0.0
+
+
+# ── Transfermarkt: open dataset when the site refuses ─────────
+CSV = ("name,date_of_birth,current_club_name,current_club_domestic_competition_id,market_value_in_eur,"
+       "contract_expiration_date,agent_name,sub_position,last_season\n"
+       "Aaron Swift,2003-03-01 00:00:00,North City FC,GB1,55000000,2028-06-30 00:00:00,Agency X,Right Winger,2026\n"
+       "Old Retired,1980-01-01 00:00:00,Somewhere,GB1,100000,,,Centre-Forward,2015\n"
+       "Far Away,2001-01-01 00:00:00,Porto,PO1,9000000,,,Right Winger,2026\n"
+       "Pape Matar Sarr,2002-09-14 00:00:00,Tottenham Hotspur,GB1,30000000,2030-06-30 00:00:00,,Central Midfield,2026\n")
+
+
+@pytest.fixture
+def tm_dataset(monkeypatch):
+    path = settings.cache_path / "transfermarkt" / "players.csv.gz"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with gzip.open(path, "wt", encoding="utf-8") as f:
+        f.write(CSV)
+    return path
+
+
+def test_age_in_whole_years():
+    assert age_on("2003-03-01 00:00:00", date(2026, 2, 28)) == 22
+    assert age_on("2003-03-01 00:00:00", date(2026, 3, 1)) == 23
+    assert age_on("not a date") is None
+
+
+def test_dataset_lookup(tm_dataset):
+    profiles = DatasetProfiles.load(tm_dataset)
+    hit = profiles.lookup("aaron swift", today=date(2026, 12, 20))
+    assert hit["age"] == 23 and hit["market_value_eur"] == 55.0
+    assert hit["contract_end_date"] == "2028-06-30" and hit["agent"] == "Agency X"
+    assert hit["source"] == "transfermarkt_dataset" and "injury_history" not in hit
+    assert profiles.lookup("Old Retired") is None     # no longer active
+    assert profiles.lookup("Far Away") is None        # outside the big five
+
+
+def test_dataset_lookup_accepts_a_shorter_name_at_the_same_club(tm_dataset):
+    profiles = DatasetProfiles.load(tm_dataset)
+    assert profiles.lookup("Pape Sarr", "Tottenham")["market_value_eur"] == 30.0
+    assert profiles.lookup("Pape Sarr") is None                   # no club, no guess
+    assert profiles.lookup("Pape Sarr", "North City") is None     # wrong club, no guess
+
+
+def test_market_profile_falls_back_to_dataset(tm_dataset, monkeypatch):
+    async def refused(self, name, season="2025-26"):
+        return None                                   # what the scraper gives on HTTP 403
+    monkeypatch.setattr(TransfermarktSource, "get_player_stats", refused)
+    ctx = RunContext()
+    hit = run(ctx.market_profile("Aaron Swift"))
+    assert hit["source"] == "transfermarkt_dataset" and hit["market_value_eur"] == 55.0
+    assert any("open dataset" in e for e in ctx.errors)
+
+
+# ── second live run: agent that never submits, 0-minute floor, refusing sites, retired model ──
+def test_agent_is_made_to_submit_on_its_last_turn(fake_gemini, monkeypatch):
+    from agents.scout_workflow import arun_scout
+    from tests.conftest import REAL_WINGERS, WINGER_QUERY, last_human, submit, tool_call
+    monkeypatch.setattr(settings, "FINDER_MAX_TOOL_STEPS", 4)
+
+    def keeps_searching(messages, turn):            # like the real run: searches until told it's the end
+        if last_human(messages).startswith("Last turn"):
+            return submit(REAL_WINGERS)
+        return tool_call("search_league_players", {"league": "premier_league", "position": "winger"}, turn)
+
+    fake = fake_gemini(keeps_searching)
+    result = run(arun_scout(WINGER_QUERY))
+    assert not any("agent failed" in e for e in result["errors"])
+    assert any("(agent)" in m for m in result["messages"])
+    assert fake.turn == 4
+    assert result["reports"]
+
+
+def test_unstated_minutes_get_the_floor(monkeypatch):
+    from agents.request_parser import parse_request
+    from models.llm_schemas import SearchConstraints
+    monkeypatch.setattr(settings, "GOOGLE_API_KEY", "test-key")
+
+    async def zero_minutes(schema, messages, **k):
+        return SearchConstraints(position="inverted winger", min_minutes=0)
+    monkeypatch.setattr(llm, "structured", zero_minutes)
+    out = run(parse_request({"user_request": "inverted winger under 25"}))
+    assert out["constraints"]["min_minutes"] == settings.MIN_MINUTES_FLOOR
+
+
+def test_refusing_host_is_skipped_after_first_403(monkeypatch):
+    import httpx
+    from data_sources import base_source
+    hits = {"n": 0}
+
+    def handler(request):
+        hits["n"] += 1
+        return httpx.Response(403)
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(base_source.httpx, "AsyncClient",
+                        lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw))
+
+    async def go():
+        for name in ("a", "b", "c"):
+            assert await base_source.http_request("GET", f"https://blocked.example/search?q={name}") is None
+    run(go())
+    assert hits["n"] == 1
+
+
+def test_retired_cheap_model_falls_back_to_main(monkeypatch):
+    from pydantic import BaseModel
+    monkeypatch.setattr(settings, "GEMINI_MODEL", "main-model")
+    used = []
+
+    class Out(BaseModel):
+        x: int = 1
+
+    class Chat:
+        def __init__(self, model):
+            self.model = model
+
+        def with_structured_output(self, schema, include_raw=True):
+            return self
+    monkeypatch.setattr(llm, "get_chat_model", lambda model=None, temperature=0.2: Chat(model))
+
+    async def fake_retries(fn, what, attempts=None, model=None):
+        used.append(model)
+        if model != "main-model":
+            raise llm.LLMError(f"{what}: model not available to this key (404 NOT_FOUND)")
+        return {"parsed": Out(), "raw": None}, 1
+    monkeypatch.setattr(llm, "with_retries", fake_retries)
+    assert run(llm.structured(Out, [], name="news", model="retired-lite")) == Out()
+    assert used == ["retired-lite", "main-model"]
+
+
+def test_same_club_matching():
+    from agents.verifier import same_club
+    assert same_club("Arsenal Football Club", "Arsenal")
+    assert same_club("FC Bayern München", "Bayern Munchen")
+    assert not same_club("Manchester City", "Manchester United")
+    assert not same_club("Arsenal", "")
+
+
+def test_verifier_rejects_the_target_clubs_own_player(offline, monkeypatch):
+    from agents import verifier
+    from core.context import start_context
+    from models.player_data import ProposedCandidate
+    from models.llm_schemas import SearchConstraints
+
+    ctx = start_context()
+
+    async def find_player(name, team=None):
+        return {"player_id": "us:1", "name": name, "team": "Arsenal", "league": "premier_league", "season": "2025-26",
+                "understat_position": "M S", "minutes_played": 2000, "games": 25}
+
+    async def market_profile(name, team=None):
+        return {"age": 27, "current_club": "Arsenal Football Club", "market_value_eur": 25.0}
+
+    async def ea(name):
+        return None
+
+    monkeypatch.setattr(ctx, "find_player", find_player)
+    monkeypatch.setattr(ctx, "market_profile", market_profile)
+    monkeypatch.setattr(ctx, "ea_ratings", ea)
+    c = SearchConstraints(position="central midfielder", target_team="Arsenal", budget_max_m=50)
+    cand, reason = asyncio.run(verifier.check(ProposedCandidate(name="Mikel Merino", team="Arsenal"), c))
+    assert cand is None and reason == "already plays for Arsenal"

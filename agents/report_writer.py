@@ -101,6 +101,8 @@ async def write_reports(state: Dict) -> Dict:
             value_gap=gaps.get(pid),
             character_report=char,
             financial_assessment=fin,
+            why_recommended=cand.get("why_recommended", ""),
+            positions=cand.get("positions") or {},
             data_sources=sorted(set(cand.get("sources", []) + char.sources)),
         ))
 

@@ -1138,10 +1138,10 @@ def check_picks(b: Brief, service, picks: List[dict], shortlist: Optional[pd.Dat
         if cap is not None and (pd.isna(val) or val > cap):
             flags.append("value unknown" if pd.isna(val) else f"over budget ({val / 1e6:.0f}m)")
         age = r.get("age")
-        if b.max_age is not None and (pd.isna(age) or age > b.max_age):
-            flags.append("age unknown" if pd.isna(age) else f"too old ({age:.0f})")
-        if b.min_age is not None and (pd.isna(age) or age < b.min_age):
-            flags.append("age unknown" if pd.isna(age) else f"too young ({age:.0f})")
+        if b.max_age is not None and (pd.isna(age) or int(age) > b.max_age):     # whole years: 22.6 is 22
+            flags.append("age unknown" if pd.isna(age) else f"too old ({int(age)})")
+        if b.min_age is not None and (pd.isna(age) or int(age) < b.min_age):
+            flags.append("age unknown" if pd.isna(age) else f"too young ({int(age)})")
         lg_now = r.get("current_league") or r.get("league")
         if b.leagues and lg_now not in b.leagues:
             flags.append(f"plays in {lg_now}, brief asks for {', '.join(b.leagues)}")

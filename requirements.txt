@@ -19,6 +19,10 @@ lxml>=5.1
 thefuzz[speedup]>=0.22
 pyreadr>=0.5          # FBref big-five tables (.rds) for defensive data
 
+# Web app (python -m api.server)
+fastapi>=0.115
+uvicorn>=0.30
+
 # Testing
 pytest>=8.0
 pytest-asyncio>=0.23

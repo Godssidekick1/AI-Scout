@@ -1,0 +1,1372 @@
+{
+ "id": "midfielder",
+ "query": "Box-to-box midfielder for Arteta's Arsenal, under 26, max 50M",
+ "recorded": "2026-12-20",
+ "events": [
+  {
+   "type": "node_start",
+   "node": "request_parser",
+   "t": 0.03
+  },
+  {
+   "type": "node_end",
+   "node": "request_parser",
+   "messages": [
+    "Parsed request: box-to-box midfielder for Arteta Arsenal, age <= 25, budget EUR 50M"
+   ],
+   "errors": [],
+   "detail": {
+    "constraints": {
+     "position": "box-to-box midfielder",
+     "tactical_system": "Arteta Arsenal",
+     "budget_max_m": 50.0,
+     "max_age": 25,
+     "benchmark_player": null,
+     "key_attributes": [],
+     "target_leagues": [],
+     "min_minutes": 600,
+     "role": "box_to_box",
+     "target_team": "Arsenal"
+    }
+   },
+   "failed": false,
+   "t": 0.03
+  },
+  {
+   "type": "node_start",
+   "node": "player_finder",
+   "t": 0.03
+  },
+  {
+   "type": "agent_tool",
+   "step": 1,
+   "tool": "find_role_candidates",
+   "args": {
+    "leagues": [
+     "premier_league",
+     "la_liga",
+     "bundesliga",
+     "serie_a",
+     "ligue_1"
+    ],
+    "max_value_m": 50,
+    "role": "box_to_box",
+    "max_age": 25
+   },
+   "t": 2.26
+  },
+  {
+   "type": "agent_submit",
+   "step": 2,
+   "players": [
+    "Pape Sarr",
+    "Diego G\u00f3mez",
+    "Emirhan Ilkhan",
+    "Senny Mayulu",
+    "Patrizio Masini",
+    "Manuel Ugarte",
+    "Gabriele Piccinini",
+    "Petar Su\u010di\u0107",
+    "Medon Berisha",
+    "Angelo Stiller"
+   ],
+   "t": 11.87
+  },
+  {
+   "type": "node_end",
+   "node": "player_finder",
+   "messages": [
+    "Finder attempt 1 (agent): proposed 10 players."
+   ],
+   "errors": [],
+   "detail": {
+    "attempt": 1,
+    "proposals": [
+     "Pape Sarr",
+     "Diego G\u00f3mez",
+     "Emirhan Ilkhan",
+     "Senny Mayulu",
+     "Patrizio Masini",
+     "Manuel Ugarte",
+     "Gabriele Piccinini",
+     "Petar Su\u010di\u0107",
+     "Medon Berisha",
+     "Angelo Stiller"
+    ]
+   },
+   "failed": false,
+   "t": 11.87
+  },
+  {
+   "type": "node_start",
+   "node": "verifier",
+   "t": 11.87
+  },
+  {
+   "type": "verify",
+   "name": "Pape Sarr",
+   "ok": true,
+   "reason": "",
+   "t": 70.16
+  },
+  {
+   "type": "verify",
+   "name": "Diego G\u00f3mez",
+   "ok": true,
+   "reason": "",
+   "t": 70.16
+  },
+  {
+   "type": "verify",
+   "name": "Emirhan Ilkhan",
+   "ok": true,
+   "reason": "",
+   "t": 70.16
+  },
+  {
+   "type": "verify",
+   "name": "Senny Mayulu",
+   "ok": true,
+   "reason": "",
+   "t": 70.16
+  },
+  {
+   "type": "verify",
+   "name": "Patrizio Masini",
+   "ok": true,
+   "reason": "",
+   "t": 70.16
+  },
+  {
+   "type": "verify",
+   "name": "Manuel Ugarte",
+   "ok": true,
+   "reason": "",
+   "t": 70.16
+  },
+  {
+   "type": "verify",
+   "name": "Gabriele Piccinini",
+   "ok": true,
+   "reason": "",
+   "t": 70.16
+  },
+  {
+   "type": "verify",
+   "name": "Petar Su\u010di\u0107",
+   "ok": true,
+   "reason": "",
+   "t": 70.16
+  },
+  {
+   "type": "verify",
+   "name": "Medon Berisha",
+   "ok": true,
+   "reason": "",
+   "t": 70.16
+  },
+  {
+   "type": "verify",
+   "name": "Angelo Stiller",
+   "ok": true,
+   "reason": "",
+   "t": 70.16
+  },
+  {
+   "type": "node_end",
+   "node": "verifier",
+   "messages": [
+    "Verifier: 10 of 10 proposals verified; 10 candidates in pool."
+   ],
+   "errors": [],
+   "detail": {
+    "verified": [
+     "Senny Mayulu",
+     "Angelo Stiller",
+     "Petar Sucic",
+     "Diego G\u00f3mez",
+     "Pape Sarr",
+     "Medon Berisha",
+     "Manuel Ugarte",
+     "Gabriele Piccinini",
+     "Emirhan Ilkhan",
+     "Patrizio Masini"
+    ],
+    "rejected": []
+   },
+   "failed": false,
+   "t": 70.16
+  },
+  {
+   "type": "node_start",
+   "node": "background_checker",
+   "t": 70.16
+  },
+  {
+   "type": "node_start",
+   "node": "financial_analyst",
+   "t": 70.16
+  },
+  {
+   "type": "node_end",
+   "node": "financial_analyst",
+   "messages": [
+    "Financial analysis done for 10 candidates."
+   ],
+   "errors": [],
+   "detail": {
+    "players": 10
+   },
+   "failed": false,
+   "t": 70.18
+  },
+  {
+   "type": "node_end",
+   "node": "background_checker",
+   "messages": [
+    "Background checks done for 10 candidates."
+   ],
+   "errors": [
+    "background_checker: no injury history (Transfermarkt site unavailable); injury risk left at the default 2.0"
+   ],
+   "detail": {
+    "players": 10
+   },
+   "failed": false,
+   "t": 70.18
+  },
+  {
+   "type": "node_start",
+   "node": "report_writer",
+   "t": 70.18
+  },
+  {
+   "type": "node_end",
+   "node": "report_writer",
+   "messages": [
+    "Wrote 10 reports. Top: Senny Mayulu (72.0/100, GO)"
+   ],
+   "errors": [],
+   "detail": {
+    "reports": 10
+   },
+   "failed": false,
+   "t": 73.75
+  }
+ ],
+ "result": {
+  "constraints": {
+   "position": "box-to-box midfielder",
+   "tactical_system": "Arteta Arsenal",
+   "budget_max_m": 50.0,
+   "max_age": 25,
+   "benchmark_player": null,
+   "key_attributes": [],
+   "target_leagues": [],
+   "min_minutes": 600,
+   "role": "box_to_box",
+   "target_team": "Arsenal"
+  },
+  "reports": [
+   {
+    "player_id": "us:12345",
+    "player_name": "Senny Mayulu",
+    "position": "box-to-box midfielder",
+    "understat_position": "D M S",
+    "age": 20,
+    "team": "Paris Saint Germain",
+    "league": "ligue_1",
+    "season": "2024-25",
+    "tactical_fit_score": 78.7,
+    "tactical_fit_coverage": 0.82,
+    "statistical_rating": 58.0,
+    "character_score": 7.5,
+    "financial_viability": 72.6,
+    "injury_risk": 2.0,
+    "overall_score": 72.0,
+    "verdict": "GO",
+    "strengths": [
+     "Heavily involved in attacking moves (xGChain)",
+     "Strong contributor to build-up play"
+    ],
+    "weaknesses": [
+     "Finishing below expectation (goals < xG)",
+     "Small sample: 787 minutes",
+     "League adjustment applied: output discounted for PL equivalence"
+    ],
+    "risk_factors": [
+     "Contract near expiry"
+    ],
+    "similar_players": [
+     "Petar Sucic",
+     "Patrizio Masini",
+     "Diego G\u00f3mez"
+    ],
+    "benchmark_comparison": {},
+    "key_stats": {
+     "minutes_played": 787.0,
+     "goals": 2.0,
+     "assists": 2.0,
+     "npxG_p90": 0.282,
+     "xA_p90": 0.228,
+     "key_passes_p90": 1.07,
+     "xGChain_p90": 1.068,
+     "xGBuildup_p90": 0.643
+    },
+    "projection": {
+     "pred_npxG": 0.162,
+     "lo_npxG": 0.061,
+     "hi_npxG": 0.263,
+     "pred_xA": 0.146,
+     "lo_xA": 0.065,
+     "hi_xA": 0.227,
+     "pred_key_passes": 1.148,
+     "lo_key_passes": 0.642,
+     "hi_key_passes": 1.654,
+     "pred_xGChain": 0.639,
+     "lo_xGChain": 0.452,
+     "hi_xGChain": 0.825,
+     "pred_xGBuildup": 0.349,
+     "lo_xGBuildup": 0.216,
+     "hi_xGBuildup": 0.482,
+     "expected_minutes": 1173.0
+    },
+    "role_score": 0.53,
+    "value_gap": -0.58,
+    "character_report": {
+     "player_id": "us:12345",
+     "player_name": "Senny Mayulu",
+     "attitude_score": 7.5,
+     "discipline_issues": [],
+     "injury_history": [],
+     "injury_risk_score": 2.0,
+     "total_days_injured": 0,
+     "maturity_assessment": "The provided articles contain no notable information regarding the player's character or professional maturity, yielding a default score.",
+     "locker_room_presence": "Unknown",
+     "key_concerns": [],
+     "sources": [
+      "serper_news",
+      "understat"
+     ]
+    },
+    "financial_assessment": {
+     "player_id": "us:12345",
+     "player_name": "Senny Mayulu",
+     "current_market_value_eur": 40.0,
+     "market_value_is_estimate": false,
+     "contract_end_date": "2027-06-30",
+     "years_remaining": 0.5,
+     "agent": "ESN",
+     "estimated_wage_weekly_eur": 80000.0,
+     "value_for_money_score": 72.6,
+     "transfer_feasibility": "Moderate"
+    },
+    "executive_summary": "Senny Mayulu offers a solid tactical fit for Arteta's Arsenal system as a box-to-box midfielder, highlighted by his strong involvement in attacking moves with a projected npxG of 0.162 (range 0.061 to 0.263) next season. His number one strength is his heavy involvement in xGChain play, though his primary risk stems from his contract nearing expiry. Based on his overall profile and upside, the clear recommendation is a GO verdict to pursue his signature.",
+    "why_recommended": "Exceptional stylistic match (97% similarity) with high creativity and progression from PSG.",
+    "positions": {
+     "Central Midfield": 0.528,
+     "Centre-Forward": 0.25,
+     "Right-Back": 0.111,
+     "Defensive Midfield": 0.028,
+     "Left Midfield": 0.028,
+     "Left Winger": 0.028,
+     "Right Midfield": 0.028
+    },
+    "data_sources": [
+     "forecast",
+     "serper_news",
+     "transfermarkt",
+     "understat"
+    ]
+   },
+   {
+    "player_id": "us:13940",
+    "player_name": "Gabriele Piccinini",
+    "position": "box-to-box midfielder",
+    "understat_position": "M S",
+    "age": 25,
+    "team": "Pisa",
+    "league": "serie_a",
+    "season": "2025-26",
+    "tactical_fit_score": 33.5,
+    "tactical_fit_coverage": 0.82,
+    "statistical_rating": 59.9,
+    "character_score": 7.5,
+    "financial_viability": 93.0,
+    "injury_risk": 2.0,
+    "overall_score": 62.0,
+    "verdict": "CAUTION",
+    "strengths": [
+     "Balanced statistical profile"
+    ],
+    "weaknesses": [
+     "Finishing below expectation (goals < xG)",
+     "Small sample: 825 minutes"
+    ],
+    "risk_factors": [
+     "No major risk factors identified"
+    ],
+    "similar_players": [
+     "Patrizio Masini",
+     "Diego G\u00f3mez",
+     "Emirhan Ilkhan"
+    ],
+    "benchmark_comparison": {},
+    "key_stats": {
+     "minutes_played": 825.0,
+     "goals": 0.0,
+     "assists": 0.0,
+     "npxG_p90": 0.268,
+     "xA_p90": 0.133,
+     "key_passes_p90": 0.649,
+     "xGChain_p90": 0.409,
+     "xGBuildup_p90": 0.07
+    },
+    "projection": {
+     "pred_npxG": 0.26,
+     "lo_npxG": 0.15,
+     "hi_npxG": 0.369,
+     "pred_xA": 0.137,
+     "lo_xA": 0.05,
+     "hi_xA": 0.225,
+     "pred_key_passes": 0.873,
+     "lo_key_passes": 0.328,
+     "hi_key_passes": 1.418,
+     "pred_xGChain": 0.635,
+     "lo_xGChain": 0.434,
+     "hi_xGChain": 0.837,
+     "pred_xGBuildup": 0.324,
+     "lo_xGBuildup": 0.18,
+     "hi_xGBuildup": 0.468,
+     "expected_minutes": 712.0
+    },
+    "role_score": 0.66,
+    "value_gap": 5.42,
+    "character_report": {
+     "player_id": "us:13940",
+     "player_name": "Gabriele Piccinini",
+     "attitude_score": 7.5,
+     "discipline_issues": [],
+     "injury_history": [],
+     "injury_risk_score": 2.0,
+     "total_days_injured": 0,
+     "maturity_assessment": "The provided articles contain no information regarding the player's professional maturity.",
+     "locker_room_presence": "Unknown",
+     "key_concerns": [],
+     "sources": [
+      "serper_news",
+      "understat"
+     ]
+    },
+    "financial_assessment": {
+     "player_id": "us:13940",
+     "player_name": "Gabriele Piccinini",
+     "current_market_value_eur": 3.0,
+     "market_value_is_estimate": false,
+     "contract_end_date": "2028-06-30",
+     "years_remaining": 1.5,
+     "agent": "One Players' Agent",
+     "estimated_wage_weekly_eur": 9000.0,
+     "value_for_money_score": 93.0,
+     "transfer_feasibility": "Easy"
+    },
+    "executive_summary": "Gabriele Piccinini presents a limited tactical fit for the stated system, managing a modest projected npxG of 0.260 (range 0.150 to 0.369) for the upcoming season. His primary strength is a balanced statistical profile, while his biggest risk involves a small sample size of minutes played and finishing below expectation. The recommendation is caution, suggesting further monitoring before making any formal approach.",
+    "why_recommended": "Exceptional scoring threat from midfield (0.26 npxG) with outstanding value gap.",
+    "positions": {
+     "Central Midfield": 1.0
+    },
+    "data_sources": [
+     "forecast",
+     "serper_news",
+     "transfermarkt",
+     "understat"
+    ]
+   },
+   {
+    "player_id": "us:10908",
+    "player_name": "Medon Berisha",
+    "position": "box-to-box midfielder",
+    "understat_position": "M S",
+    "age": 23,
+    "team": "Lecce",
+    "league": "serie_a",
+    "season": "2025-26",
+    "tactical_fit_score": 31.9,
+    "tactical_fit_coverage": 0.82,
+    "statistical_rating": 56.9,
+    "character_score": 7.5,
+    "financial_viability": 86.7,
+    "injury_risk": 2.0,
+    "overall_score": 59.8,
+    "verdict": "CAUTION",
+    "strengths": [
+     "Balanced statistical profile"
+    ],
+    "weaknesses": [
+     "Small sample: 893 minutes"
+    ],
+    "risk_factors": [
+     "No major risk factors identified"
+    ],
+    "similar_players": [
+     "Emirhan Ilkhan",
+     "Pape Sarr",
+     "Angelo Stiller"
+    ],
+    "benchmark_comparison": {},
+    "key_stats": {
+     "minutes_played": 893.0,
+     "goals": 2.0,
+     "assists": 3.0,
+     "npxG_p90": 0.112,
+     "xA_p90": 0.247,
+     "key_passes_p90": 1.714,
+     "xGChain_p90": 0.268,
+     "xGBuildup_p90": 0.137
+    },
+    "projection": {
+     "pred_npxG": 0.145,
+     "lo_npxG": 0.035,
+     "hi_npxG": 0.255,
+     "pred_xA": 0.188,
+     "lo_xA": 0.101,
+     "hi_xA": 0.276,
+     "pred_key_passes": 1.506,
+     "lo_key_passes": 0.961,
+     "hi_key_passes": 2.051,
+     "pred_xGChain": 0.516,
+     "lo_xGChain": 0.314,
+     "hi_xGChain": 0.717,
+     "pred_xGBuildup": 0.36,
+     "lo_xGBuildup": 0.216,
+     "hi_xGBuildup": 0.503,
+     "expected_minutes": 834.0
+    },
+    "role_score": 0.46,
+    "value_gap": 2.12,
+    "character_report": {
+     "player_id": "us:10908",
+     "player_name": "Medon Berisha",
+     "attitude_score": 7.5,
+     "discipline_issues": [],
+     "injury_history": [],
+     "injury_risk_score": 2.0,
+     "total_days_injured": 0,
+     "maturity_assessment": "The provided articles contain no information regarding the player's character or professional maturity.",
+     "locker_room_presence": "Unknown",
+     "key_concerns": [],
+     "sources": [
+      "serper_news"
+     ]
+    },
+    "financial_assessment": {
+     "player_id": "us:10908",
+     "player_name": "Medon Berisha",
+     "current_market_value_eur": 5.0,
+     "market_value_is_estimate": false,
+     "contract_end_date": "2028-06-30",
+     "years_remaining": 1.5,
+     "agent": "LIAN Sports Group",
+     "estimated_wage_weekly_eur": 15000.0,
+     "value_for_money_score": 86.7,
+     "transfer_feasibility": "Easy"
+    },
+    "executive_summary": "Medon Berisha provides a developing tactical fit as a box-to-box midfielder, backed by a projected key passes output of 1.506 (range 0.961 to 2.051) next season. His number one strength is his balanced statistical profile, with no major risk factors identified outside of a small sample size of minutes. The recommendation is to exercise caution and continue scouting his progression.",
+    "why_recommended": "High creative output from midfield with elite key pass projections (1.51 p90).",
+    "positions": {
+     "Central Midfield": 0.55,
+     "Attacking Midfield": 0.45
+    },
+    "data_sources": [
+     "forecast",
+     "serper_news",
+     "transfermarkt",
+     "understat"
+    ]
+   },
+   {
+    "player_id": "us:13964",
+    "player_name": "Petar Sucic",
+    "position": "box-to-box midfielder",
+    "understat_position": "M S",
+    "age": 23,
+    "team": "Inter",
+    "league": "serie_a",
+    "season": "2025-26",
+    "tactical_fit_score": 52.8,
+    "tactical_fit_coverage": 0.82,
+    "statistical_rating": 55.9,
+    "character_score": 7.5,
+    "financial_viability": 45.7,
+    "injury_risk": 2.0,
+    "overall_score": 59.7,
+    "verdict": "CAUTION",
+    "strengths": [
+     "Heavily involved in attacking moves (xGChain)",
+     "Strong contributor to build-up play"
+    ],
+    "weaknesses": [
+     "No major statistical weaknesses"
+    ],
+    "risk_factors": [
+     "No major risk factors identified"
+    ],
+    "similar_players": [
+     "Senny Mayulu",
+     "Angelo Stiller",
+     "Pape Sarr"
+    ],
+    "benchmark_comparison": {},
+    "key_stats": {
+     "minutes_played": 1763.0,
+     "goals": 2.0,
+     "assists": 2.0,
+     "npxG_p90": 0.094,
+     "xA_p90": 0.175,
+     "key_passes_p90": 1.258,
+     "xGChain_p90": 0.66,
+     "xGBuildup_p90": 0.474
+    },
+    "projection": {
+     "pred_npxG": 0.093,
+     "lo_npxG": 0.0,
+     "hi_npxG": 0.186,
+     "pred_xA": 0.144,
+     "lo_xA": 0.069,
+     "hi_xA": 0.22,
+     "pred_key_passes": 1.128,
+     "lo_key_passes": 0.661,
+     "hi_key_passes": 1.596,
+     "pred_xGChain": 0.572,
+     "lo_xGChain": 0.4,
+     "hi_xGChain": 0.743,
+     "pred_xGBuildup": 0.403,
+     "lo_xGBuildup": 0.281,
+     "hi_xGBuildup": 0.525,
+     "expected_minutes": 1619.0
+    },
+    "role_score": 0.39,
+    "value_gap": -0.64,
+    "character_report": {
+     "player_id": "us:13964",
+     "player_name": "Petar Sucic",
+     "attitude_score": 7.5,
+     "discipline_issues": [],
+     "injury_history": [],
+     "injury_risk_score": 2.0,
+     "total_days_injured": 0,
+     "maturity_assessment": "The provided articles contain no information regarding the player's professional maturity.",
+     "locker_room_presence": "Unknown",
+     "key_concerns": [],
+     "sources": [
+      "serper_news",
+      "understat"
+     ]
+    },
+    "financial_assessment": {
+     "player_id": "us:13964",
+     "player_name": "Petar Sucic",
+     "current_market_value_eur": 40.0,
+     "market_value_is_estimate": false,
+     "contract_end_date": "2030-06-30",
+     "years_remaining": 3.5,
+     "agent": "ARENA Sport Agency",
+     "estimated_wage_weekly_eur": 120000.0,
+     "value_for_money_score": 45.7,
+     "transfer_feasibility": "Moderate"
+    },
+    "executive_summary": "Petar Sucic displays a moderate tactical fit for Arteta's system, supported by a strong projection of 0.403 (range 0.281 to 0.525) for xGBuildup next season. His primary strength is his heavy involvement in attacking build-up play, and there are no major risk factors flagged in his profile. The recommendation is to maintain a cautious stance while tracking his development at Inter.",
+    "why_recommended": "Technically polished midfielder with 94% style similarity and strong build-up metrics.",
+    "positions": {
+     "Central Midfield": 0.529,
+     "Defensive Midfield": 0.392,
+     "Attacking Midfield": 0.059,
+     "Left Midfield": 0.02
+    },
+    "data_sources": [
+     "forecast",
+     "serper_news",
+     "transfermarkt",
+     "understat"
+    ]
+   },
+   {
+    "player_id": "us:9725",
+    "player_name": "Angelo Stiller",
+    "position": "box-to-box midfielder",
+    "understat_position": "D M S",
+    "age": 25,
+    "team": "VfB Stuttgart",
+    "league": "bundesliga",
+    "season": "2024-25",
+    "tactical_fit_score": 50.2,
+    "tactical_fit_coverage": 0.82,
+    "statistical_rating": 57.5,
+    "character_score": 7.5,
+    "financial_viability": 45.6,
+    "injury_risk": 2.0,
+    "overall_score": 59.3,
+    "verdict": "CAUTION",
+    "strengths": [
+     "Strong contributor to build-up play"
+    ],
+    "weaknesses": [
+     "No major statistical weaknesses"
+    ],
+    "risk_factors": [
+     "No major risk factors identified"
+    ],
+    "similar_players": [
+     "Petar Sucic",
+     "Pape Sarr",
+     "Senny Mayulu"
+    ],
+    "benchmark_comparison": {},
+    "key_stats": {
+     "minutes_played": 2746.0,
+     "goals": 1.0,
+     "assists": 8.0,
+     "npxG_p90": 0.058,
+     "xA_p90": 0.224,
+     "key_passes_p90": 1.625,
+     "xGChain_p90": 0.58,
+     "xGBuildup_p90": 0.439
+    },
+    "projection": {
+     "pred_npxG": 0.06,
+     "lo_npxG": 0.0,
+     "hi_npxG": 0.149,
+     "pred_xA": 0.18,
+     "lo_xA": 0.108,
+     "hi_xA": 0.252,
+     "pred_key_passes": 1.489,
+     "lo_key_passes": 1.044,
+     "hi_key_passes": 1.935,
+     "pred_xGChain": 0.596,
+     "lo_xGChain": 0.433,
+     "hi_xGChain": 0.758,
+     "pred_xGBuildup": 0.469,
+     "lo_xGBuildup": 0.353,
+     "hi_xGBuildup": 0.585,
+     "expected_minutes": 2048.0
+    },
+    "role_score": 0.5,
+    "value_gap": -0.64,
+    "character_report": {
+     "player_id": "us:9725",
+     "player_name": "Angelo Stiller",
+     "attitude_score": 7.5,
+     "discipline_issues": [],
+     "injury_history": [],
+     "injury_risk_score": 2.0,
+     "total_days_injured": 0,
+     "maturity_assessment": "The provided articles contain no specific information regarding Angelo Stiller's professional maturity.",
+     "locker_room_presence": "Unknown",
+     "key_concerns": [],
+     "sources": [
+      "serper_news",
+      "understat"
+     ]
+    },
+    "financial_assessment": {
+     "player_id": "us:9725",
+     "player_name": "Angelo Stiller",
+     "current_market_value_eur": 45.0,
+     "market_value_is_estimate": false,
+     "contract_end_date": "2028-06-30",
+     "years_remaining": 1.5,
+     "agent": "Sports360 GmbH",
+     "estimated_wage_weekly_eur": 135000.0,
+     "value_for_money_score": 45.6,
+     "transfer_feasibility": "Moderate"
+    },
+    "executive_summary": "Angelo Stiller fits decently into the tactical system, featuring a robust projected xGBuildup of 0.469 (range 0.353 to 0.585) for the upcoming campaign. His number one strength is his strong contribution to build-up play, and he carries no major risk factors. The recommendation is a cautious approach regarding a potential transfer move at this stage.",
+    "why_recommended": "Elite controller and deep progression hub from Stuttgart, fitting Arsenal's technical possession needs.",
+    "positions": {
+     "Defensive Midfield": 0.978,
+     "Centre-Back": 0.022
+    },
+    "data_sources": [
+     "forecast",
+     "serper_news",
+     "transfermarkt",
+     "understat"
+    ]
+   },
+   {
+    "player_id": "us:9021",
+    "player_name": "Pape Sarr",
+    "position": "box-to-box midfielder",
+    "understat_position": "M S",
+    "age": 24,
+    "team": "Tottenham",
+    "league": "premier_league",
+    "season": "2025-26",
+    "tactical_fit_score": 42.0,
+    "tactical_fit_coverage": 0.82,
+    "statistical_rating": 60.8,
+    "character_score": 7.5,
+    "financial_viability": 50.0,
+    "injury_risk": 2.0,
+    "overall_score": 58.3,
+    "verdict": "CAUTION",
+    "strengths": [
+     "Balanced statistical profile"
+    ],
+    "weaknesses": [
+     "No major statistical weaknesses"
+    ],
+    "risk_factors": [
+     "No major risk factors identified"
+    ],
+    "similar_players": [
+     "Senny Mayulu",
+     "Angelo Stiller",
+     "Emirhan Ilkhan"
+    ],
+    "benchmark_comparison": {},
+    "key_stats": {
+     "minutes_played": 1347.0,
+     "goals": 2.0,
+     "assists": 4.0,
+     "npxG_p90": 0.137,
+     "xA_p90": 0.163,
+     "key_passes_p90": 0.735,
+     "xGChain_p90": 0.469,
+     "xGBuildup_p90": 0.331
+    },
+    "projection": {
+     "pred_npxG": 0.168,
+     "lo_npxG": 0.067,
+     "hi_npxG": 0.27,
+     "pred_xA": 0.128,
+     "lo_xA": 0.046,
+     "hi_xA": 0.209,
+     "pred_key_passes": 0.885,
+     "lo_key_passes": 0.377,
+     "hi_key_passes": 1.393,
+     "pred_xGChain": 0.675,
+     "lo_xGChain": 0.488,
+     "hi_xGChain": 0.862,
+     "pred_xGBuildup": 0.502,
+     "lo_xGBuildup": 0.368,
+     "hi_xGBuildup": 0.635,
+     "expected_minutes": 1157.0
+    },
+    "role_score": 0.72,
+    "value_gap": -0.32,
+    "character_report": {
+     "player_id": "us:9021",
+     "player_name": "Pape Sarr",
+     "attitude_score": 7.5,
+     "discipline_issues": [],
+     "injury_history": [],
+     "injury_risk_score": 2.0,
+     "total_days_injured": 0,
+     "maturity_assessment": "The provided articles contain no information regarding the character, attitude, or maturity of Pape Matar Sarr, as the mentions of 'Pape' refer to a different individual (coach Pape Thiaw).",
+     "locker_room_presence": "Unknown",
+     "key_concerns": [],
+     "sources": [
+      "serper_news",
+      "understat"
+     ]
+    },
+    "financial_assessment": {
+     "player_id": "us:9021",
+     "player_name": "Pape Sarr",
+     "current_market_value_eur": 30.0,
+     "market_value_is_estimate": false,
+     "contract_end_date": "2030-06-30",
+     "years_remaining": 3.5,
+     "agent": "",
+     "estimated_wage_weekly_eur": 90000.0,
+     "value_for_money_score": 50.0,
+     "transfer_feasibility": "Easy"
+    },
+    "executive_summary": "Pape Sarr aligns moderately with the box-to-box midfielder requirements, carrying a projected xGChain of 0.675 (range 0.488 to 0.862) next season. His primary strength lies in a balanced statistical profile, and no major risk factors have been identified. The recommendation is to proceed with caution when evaluating his fit for Arsenal's squad.",
+    "why_recommended": "High role score (0.67) and strong all-round box-to-box metrics at Tottenham, fits Arteta's physical demands.",
+    "positions": {
+     "Central Midfield": 0.788,
+     "Defensive Midfield": 0.154,
+     "Attacking Midfield": 0.058
+    },
+    "data_sources": [
+     "forecast",
+     "serper_news",
+     "transfermarkt",
+     "understat"
+    ]
+   },
+   {
+    "player_id": "us:13364",
+    "player_name": "Diego G\u00f3mez",
+    "position": "box-to-box midfielder",
+    "understat_position": "F M S",
+    "age": 23,
+    "team": "Brighton",
+    "league": "premier_league",
+    "season": "2025-26",
+    "tactical_fit_score": 45.1,
+    "tactical_fit_coverage": 0.82,
+    "statistical_rating": 59.3,
+    "character_score": 6.5,
+    "financial_viability": 59.2,
+    "injury_risk": 2.0,
+    "overall_score": 58.2,
+    "verdict": "CAUTION",
+    "strengths": [
+     "Balanced statistical profile"
+    ],
+    "weaknesses": [
+     "No major statistical weaknesses"
+    ],
+    "risk_factors": [
+     "Discipline: 1 issue(s)"
+    ],
+    "similar_players": [
+     "Patrizio Masini",
+     "Senny Mayulu",
+     "Emirhan Ilkhan"
+    ],
+    "benchmark_comparison": {},
+    "key_stats": {
+     "minutes_played": 2186.0,
+     "goals": 5.0,
+     "assists": 1.0,
+     "npxG_p90": 0.264,
+     "xA_p90": 0.086,
+     "key_passes_p90": 0.823,
+     "xGChain_p90": 0.593,
+     "xGBuildup_p90": 0.292
+    },
+    "projection": {
+     "pred_npxG": 0.242,
+     "lo_npxG": 0.149,
+     "hi_npxG": 0.335,
+     "pred_xA": 0.118,
+     "lo_xA": 0.043,
+     "hi_xA": 0.194,
+     "pred_key_passes": 0.958,
+     "lo_key_passes": 0.49,
+     "hi_key_passes": 1.426,
+     "pred_xGChain": 0.632,
+     "lo_xGChain": 0.461,
+     "hi_xGChain": 0.804,
+     "pred_xGBuildup": 0.348,
+     "lo_xGBuildup": 0.226,
+     "hi_xGBuildup": 0.471,
+     "expected_minutes": 1615.0
+    },
+    "role_score": 0.62,
+    "value_gap": -0.26,
+    "character_report": {
+     "player_id": "us:13364",
+     "player_name": "Diego G\u00f3mez",
+     "attitude_score": 6.5,
+     "discipline_issues": [
+      "9 yellow cards this season"
+     ],
+     "injury_history": [],
+     "injury_risk_score": 2.0,
+     "total_days_injured": 0,
+     "maturity_assessment": "The provided articles contain no information regarding the player's professional maturity.",
+     "locker_room_presence": "Unknown",
+     "key_concerns": [],
+     "sources": [
+      "serper_news",
+      "understat"
+     ]
+    },
+    "financial_assessment": {
+     "player_id": "us:13364",
+     "player_name": "Diego G\u00f3mez",
+     "current_market_value_eur": 25.0,
+     "market_value_is_estimate": false,
+     "contract_end_date": "2030-06-30",
+     "years_remaining": 3.5,
+     "agent": "La Squadra Sports",
+     "estimated_wage_weekly_eur": 75000.0,
+     "value_for_money_score": 59.2,
+     "transfer_feasibility": "Easy"
+    },
+    "executive_summary": "Diego G\u00f3mez offers a fair tactical fit for the system, with a forecasted npxG of 0.242 (range 0.149 to 0.335) for next year. His number one strength is his balanced statistical profile, while his primary risk involves a minor disciplinary issue. The recommendation is caution before committing to any formal pursuit.",
+    "why_recommended": "Dynamic box-to-box midfielder with strong ball-carrying and goal threat (0.24 npxG projection).",
+    "positions": {
+     "Central Midfield": 0.237,
+     "Right Midfield": 0.237,
+     "Attacking Midfield": 0.184,
+     "Left Midfield": 0.132,
+     "Right Winger": 0.105,
+     "Defensive Midfield": 0.053,
+     "Left Winger": 0.053
+    },
+    "data_sources": [
+     "forecast",
+     "serper_news",
+     "transfermarkt",
+     "understat"
+    ]
+   },
+   {
+    "player_id": "us:12777",
+    "player_name": "Patrizio Masini",
+    "position": "box-to-box midfielder",
+    "understat_position": "M S",
+    "age": 25,
+    "team": "Genoa",
+    "league": "serie_a",
+    "season": "2025-26",
+    "tactical_fit_score": 22.6,
+    "tactical_fit_coverage": 0.82,
+    "statistical_rating": 49.9,
+    "character_score": 7.5,
+    "financial_viability": 83.3,
+    "injury_risk": 2.0,
+    "overall_score": 54.7,
+    "verdict": "CAUTION",
+    "strengths": [
+     "Balanced statistical profile"
+    ],
+    "weaknesses": [
+     "No major statistical weaknesses"
+    ],
+    "risk_factors": [
+     "No major risk factors identified"
+    ],
+    "similar_players": [
+     "Senny Mayulu",
+     "Diego G\u00f3mez",
+     "Emirhan Ilkhan"
+    ],
+    "benchmark_comparison": {},
+    "key_stats": {
+     "minutes_played": 1379.0,
+     "goals": 0.0,
+     "assists": 1.0,
+     "npxG_p90": 0.112,
+     "xA_p90": 0.069,
+     "key_passes_p90": 0.499,
+     "xGChain_p90": 0.275,
+     "xGBuildup_p90": 0.148
+    },
+    "projection": {
+     "pred_npxG": 0.107,
+     "lo_npxG": 0.005,
+     "hi_npxG": 0.209,
+     "pred_xA": 0.079,
+     "lo_xA": 0.0,
+     "hi_xA": 0.16,
+     "pred_key_passes": 0.613,
+     "lo_key_passes": 0.105,
+     "hi_key_passes": 1.121,
+     "pred_xGChain": 0.399,
+     "lo_xGChain": 0.212,
+     "hi_xGChain": 0.586,
+     "pred_xGBuildup": 0.317,
+     "lo_xGBuildup": 0.183,
+     "hi_xGBuildup": 0.45,
+     "expected_minutes": 1156.0
+    },
+    "role_score": -0.01,
+    "value_gap": 1.26,
+    "character_report": {
+     "player_id": "us:12777",
+     "player_name": "Patrizio Masini",
+     "attitude_score": 7.5,
+     "discipline_issues": [],
+     "injury_history": [],
+     "injury_risk_score": 2.0,
+     "total_days_injured": 0,
+     "maturity_assessment": "The provided articles contain no information regarding the player's professional maturity.",
+     "locker_room_presence": "Unknown",
+     "key_concerns": [],
+     "sources": [
+      "serper_news",
+      "understat"
+     ]
+    },
+    "financial_assessment": {
+     "player_id": "us:12777",
+     "player_name": "Patrizio Masini",
+     "current_market_value_eur": 4.2,
+     "market_value_is_estimate": false,
+     "contract_end_date": "2028-06-30",
+     "years_remaining": 1.5,
+     "agent": "",
+     "estimated_wage_weekly_eur": 12600.0,
+     "value_for_money_score": 83.3,
+     "transfer_feasibility": "Easy"
+    },
+    "executive_summary": "Patrizio Masini has a low tactical fit for Arteta's Arsenal, reflected in a modest projected xGChain of 0.399 (range 0.212 to 0.586) for next season. His primary strength is a balanced statistical profile, and he has no major risk factors. The clear recommendation is a cautious hold, as he does not meet elite requirements.",
+    "why_recommended": "Solid defensive and offensive balance, highly cost-effective option from Genoa.",
+    "positions": {
+     "Central Midfield": 0.516,
+     "Defensive Midfield": 0.419,
+     "Attacking Midfield": 0.065
+    },
+    "data_sources": [
+     "forecast",
+     "serper_news",
+     "transfermarkt",
+     "understat"
+    ]
+   },
+   {
+    "player_id": "us:10899",
+    "player_name": "Emirhan Ilkhan",
+    "position": "box-to-box midfielder",
+    "understat_position": "M S",
+    "age": 22,
+    "team": "Torino",
+    "league": "serie_a",
+    "season": "2025-26",
+    "tactical_fit_score": 26.4,
+    "tactical_fit_coverage": 0.82,
+    "statistical_rating": 52.9,
+    "character_score": 6.0,
+    "financial_viability": 87.1,
+    "injury_risk": 2.0,
+    "overall_score": 54.2,
+    "verdict": "CAUTION",
+    "strengths": [
+     "Balanced statistical profile"
+    ],
+    "weaknesses": [
+     "No major statistical weaknesses"
+    ],
+    "risk_factors": [
+     "Discipline: 1 issue(s)",
+     "Contract near expiry"
+    ],
+    "similar_players": [
+     "Patrizio Masini",
+     "Pape Sarr",
+     "Diego G\u00f3mez"
+    ],
+    "benchmark_comparison": {},
+    "key_stats": {
+     "minutes_played": 1028.0,
+     "goals": 1.0,
+     "assists": 2.0,
+     "npxG_p90": 0.176,
+     "xA_p90": 0.091,
+     "key_passes_p90": 0.893,
+     "xGChain_p90": 0.265,
+     "xGBuildup_p90": 0.162
+    },
+    "projection": {
+     "pred_npxG": 0.176,
+     "lo_npxG": 0.07,
+     "hi_npxG": 0.283,
+     "pred_xA": 0.109,
+     "lo_xA": 0.024,
+     "hi_xA": 0.194,
+     "pred_key_passes": 0.956,
+     "lo_key_passes": 0.424,
+     "hi_key_passes": 1.488,
+     "pred_xGChain": 0.411,
+     "lo_xGChain": 0.215,
+     "hi_xGChain": 0.608,
+     "pred_xGBuildup": 0.32,
+     "lo_xGBuildup": 0.18,
+     "hi_xGBuildup": 0.46,
+     "expected_minutes": 980.0
+    },
+    "role_score": 0.19,
+    "value_gap": 0.96,
+    "character_report": {
+     "player_id": "us:10899",
+     "player_name": "Emirhan Ilkhan",
+     "attitude_score": 6.0,
+     "discipline_issues": [
+      "1 red card(s) this season"
+     ],
+     "injury_history": [],
+     "injury_risk_score": 2.0,
+     "total_days_injured": 0,
+     "maturity_assessment": "The provided articles contain no specific information regarding the player's professional maturity.",
+     "locker_room_presence": "Unknown",
+     "key_concerns": [],
+     "sources": [
+      "serper_news",
+      "understat"
+     ]
+    },
+    "financial_assessment": {
+     "player_id": "us:10899",
+     "player_name": "Emirhan Ilkhan",
+     "current_market_value_eur": 6.0,
+     "market_value_is_estimate": false,
+     "contract_end_date": "2027-06-30",
+     "years_remaining": 0.5,
+     "agent": "FutureBall",
+     "estimated_wage_weekly_eur": 18000.0,
+     "value_for_money_score": 87.1,
+     "transfer_feasibility": "Easy"
+    },
+    "executive_summary": "Emirhan Ilkhan provides a limited tactical fit for the designated role, supported by a projected npxG of 0.176 (range 0.070 to 0.283) next season. His number one strength is a balanced statistical profile, but his main risks include a contract near expiry and a disciplinary issue. The recommendation is caution, advising against a priority move.",
+    "why_recommended": "Highly efficient young box-to-box profile with great value gap at Torino.",
+    "positions": {
+     "Defensive Midfield": 0.929,
+     "Central Midfield": 0.071
+    },
+    "data_sources": [
+     "forecast",
+     "serper_news",
+     "transfermarkt",
+     "understat"
+    ]
+   },
+   {
+    "player_id": "us:11766",
+    "player_name": "Manuel Ugarte",
+    "position": "box-to-box midfielder",
+    "understat_position": "M S",
+    "age": 25,
+    "team": "Manchester United",
+    "league": "premier_league",
+    "season": "2025-26",
+    "tactical_fit_score": 30.0,
+    "tactical_fit_coverage": 0.82,
+    "statistical_rating": 50.8,
+    "character_score": 7.5,
+    "financial_viability": 44.8,
+    "injury_risk": 2.0,
+    "overall_score": 51.4,
+    "verdict": "CAUTION",
+    "strengths": [
+     "Balanced statistical profile"
+    ],
+    "weaknesses": [
+     "Small sample: 850 minutes"
+    ],
+    "risk_factors": [
+     "No major risk factors identified"
+    ],
+    "similar_players": [
+     "Senny Mayulu",
+     "Petar Sucic",
+     "Diego G\u00f3mez"
+    ],
+    "benchmark_comparison": {},
+    "key_stats": {
+     "minutes_played": 850.0,
+     "goals": 0.0,
+     "assists": 0.0,
+     "npxG_p90": 0.089,
+     "xA_p90": 0.014,
+     "key_passes_p90": 0.318,
+     "xGChain_p90": 0.408,
+     "xGBuildup_p90": 0.334
+    },
+    "projection": {
+     "pred_npxG": 0.068,
+     "lo_npxG": 0.0,
+     "hi_npxG": 0.178,
+     "pred_xA": 0.07,
+     "lo_xA": 0.0,
+     "hi_xA": 0.157,
+     "pred_key_passes": 0.605,
+     "lo_key_passes": 0.062,
+     "hi_key_passes": 1.147,
+     "pred_xGChain": 0.458,
+     "lo_xGChain": 0.258,
+     "hi_xGChain": 0.659,
+     "pred_xGBuildup": 0.393,
+     "lo_xGBuildup": 0.25,
+     "hi_xGBuildup": 0.536,
+     "expected_minutes": 914.0
+    },
+    "role_score": 0.05,
+    "value_gap": -0.59,
+    "character_report": {
+     "player_id": "us:11766",
+     "player_name": "Manuel Ugarte",
+     "attitude_score": 7.5,
+     "discipline_issues": [],
+     "injury_history": [],
+     "injury_risk_score": 2.0,
+     "total_days_injured": 0,
+     "maturity_assessment": "The provided articles do not contain sufficient information to assess the professional maturity of Manuel Ugarte.",
+     "locker_room_presence": "Unknown",
+     "key_concerns": [],
+     "sources": [
+      "serper_news",
+      "understat"
+     ]
+    },
+    "financial_assessment": {
+     "player_id": "us:11766",
+     "player_name": "Manuel Ugarte",
+     "current_market_value_eur": 25.0,
+     "market_value_is_estimate": false,
+     "contract_end_date": "2029-06-30",
+     "years_remaining": 2.5,
+     "agent": "Gestifute",
+     "estimated_wage_weekly_eur": 75000.0,
+     "value_for_money_score": 44.8,
+     "transfer_feasibility": "Easy"
+    },
+    "executive_summary": "Manuel Ugarte shows a restricted tactical fit for the box-to-box midfielder requirements, carrying a projected xGBuildup of 0.393 (range 0.250 to 0.536) next term. His primary strength is a balanced statistical profile, though his main risk is a small sample size of minutes played. The recommendation is caution, as better tactical fits are available on the market.",
+    "why_recommended": "Tenacious ball-winner and engine room presence with extensive top-level experience.",
+    "positions": {
+     "Defensive Midfield": 0.94,
+     "Central Midfield": 0.06
+    },
+    "data_sources": [
+     "forecast",
+     "serper_news",
+     "transfermarkt",
+     "understat"
+    ]
+   }
+  ],
+  "candidates_verified": 10,
+  "rejected": [],
+  "finder_attempts": 1,
+  "messages": [
+   "Parsed request: box-to-box midfielder for Arteta Arsenal, age <= 25, budget EUR 50M",
+   "Finder attempt 1 (agent): proposed 10 players.",
+   "Verifier: 10 of 10 proposals verified; 10 candidates in pool.",
+   "Background checks done for 10 candidates.",
+   "Financial analysis done for 10 candidates.",
+   "Wrote 10 reports. Top: Senny Mayulu (72.0/100, GO)"
+  ],
+  "errors": [
+   "background_checker: no injury history (Transfermarkt site unavailable); injury risk left at the default 2.0",
+   "understat: ligue_1 2026 unavailable, using the cached 2024-25 season",
+   "understat: serie_a 2026 unavailable, using the cached 2025-26 season",
+   "understat: la_liga 2026 unavailable, using the cached 2025-26 season",
+   "understat: premier_league 2026 unavailable, using the cached 2025-26 season",
+   "understat: bundesliga 2026 unavailable, using the cached 2024-25 season",
+   "transfermarkt: live site unavailable, using the open dataset (as of 2026-11-21; no injury history)"
+  ],
+  "trace": {
+   "total_ms": 73752.5,
+   "node_ms": {
+    "request_parser": 1.9,
+    "player_finder": 11836.5,
+    "verifier": 58285.4,
+    "financial_analyst": 12.1,
+    "background_checker": 20.5,
+    "report_writer": 3573.0
+   },
+   "node_runs": [
+    "request_parser",
+    "player_finder",
+    "verifier",
+    "financial_analyst",
+    "background_checker",
+    "report_writer"
+   ],
+   "llm_calls": 3,
+   "llm_cache_hits": 11,
+   "llm_retries": 0,
+   "input_tokens": 10877,
+   "output_tokens": 1725,
+   "est_cost_usd": 0.00758,
+   "tool_calls": 1,
+   "source_requests": 35
+  }
+ }
+}

@@ -19,7 +19,7 @@ Scout Workflow (LangGraph)
 
 import asyncio
 import logging
-from typing import Dict
+from typing import AsyncIterator, Dict
 
 from langgraph.graph import END, START, StateGraph
 
@@ -55,13 +55,7 @@ def build_scout_workflow():
     return g.compile()
 
 
-async def arun_scout(user_request: str) -> Dict:
-    logger.info("Starting scout workflow: %r", user_request)
-    trace = start_trace()
-    ctx = start_context()
-
-    final = await build_scout_workflow().ainvoke({"user_request": user_request}, {"recursion_limit": 40})
-
+def _result(final: Dict, trace, ctx) -> Dict:
     reports = final.get("scouting_reports", [])
     logger.info("Workflow complete: %d reports", len(reports))
     return {
@@ -71,9 +65,68 @@ async def arun_scout(user_request: str) -> Dict:
         "rejected": final.get("rejected", []),
         "finder_attempts": final.get("finder_attempts", 0),
         "messages": final.get("messages", []),
-        "errors": final.get("errors", []) + ctx.errors,
+        "errors": list(dict.fromkeys(final.get("errors", []) + ctx.errors)),
         "trace": trace.summary(),
     }
+
+
+async def arun_scout(user_request: str) -> Dict:
+    logger.info("Starting scout workflow: %r", user_request)
+    trace = start_trace()
+    ctx = start_context()
+    final = await build_scout_workflow().ainvoke({"user_request": user_request}, {"recursion_limit": 40})
+    return _result(final, trace, ctx)
+
+
+def _step_detail(node: str, update: Dict) -> Dict:
+    """The part of a node's state update worth showing live."""
+    if not isinstance(update, dict):
+        return {}
+    if node == "request_parser":
+        return {"constraints": update.get("constraints", {})}
+    if node == "player_finder":
+        return {"attempt": update.get("finder_attempts"),
+                "proposals": [p.get("name") for p in update.get("proposals", [])]}
+    if node == "verifier":
+        return {"verified": [c.get("name") for c in update.get("candidates", [])],
+                "rejected": update.get("rejected", [])}
+    if node in ("background_checker", "financial_analyst"):
+        key = "character_reports" if node == "background_checker" else "financial_assessments"
+        return {"players": len(update.get(key, {}))}
+    if node == "report_writer":
+        return {"reports": len(update.get("scouting_reports", []))}
+    return {}
+
+
+async def astream_scout(user_request: str) -> AsyncIterator[Dict]:
+    """Run the graph and yield progress events as they happen, then the full result:
+
+        {"type": "node_start", "node": ...}
+        {"type": "node_end", "node": ..., "messages": [...], "detail": {...}, "errors": [...]}
+        {"type": "agent_tool" | "agent_submit" | "verify", ...}   (emitted from inside nodes)
+        {"type": "result", "result": <same as arun_scout>}
+
+    This is what the web UI's live agent panel consumes (api/server.py streams it as SSE)."""
+    logger.info("Streaming scout workflow: %r", user_request)
+    trace = start_trace()
+    ctx = start_context()
+    final: Dict = {}
+    graph = build_scout_workflow()
+    async for mode, chunk in graph.astream({"user_request": user_request}, {"recursion_limit": 40},
+                                           stream_mode=["tasks", "custom", "values"]):
+        if mode == "values":
+            final = chunk
+        elif mode == "custom":
+            yield chunk
+        elif mode == "tasks":
+            if "result" in chunk or "error" in chunk:
+                update = dict(chunk.get("result") or {})
+                yield {"type": "node_end", "node": chunk["name"], "messages": update.get("messages", []),
+                       "errors": update.get("errors", []), "detail": _step_detail(chunk["name"], update),
+                       "failed": bool(chunk.get("error"))}
+            else:
+                yield {"type": "node_start", "node": chunk["name"]}
+    yield {"type": "result", "result": _result(final, trace, ctx)}
 
 
 def run_scout(user_request: str) -> Dict:

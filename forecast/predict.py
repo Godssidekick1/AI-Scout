@@ -99,7 +99,7 @@ def cmd_player(service: ForecastService, args) -> None:
         rows[f"trend_{m}"] = hist[f"trend_{m}"].to_numpy()
     parts = service.model.contributions(rows, hist)
 
-    age = f"age {p['age']:.0f}" if pd.notna(p["age"]) else "age unknown"
+    age = f"age {int(p['age'])}" if pd.notna(p["age"]) else "age unknown"
     print(f"{p['name']}  |  {hit['team']} ({league(hit['league'])})  |  {p['group']}  |  {age}  |  "
           f"{int(hit['minutes'])} min in {season_label(int(hit['season']))}")
     if target is not None and p["team_next"] != hit["team"]:
@@ -155,7 +155,7 @@ def cmd_role(service: ForecastService, args) -> None:
     print("\n" + head)
     print("-" * len(head))
     for i, r in df.iterrows():
-        age = f"{r['age']:.0f}" if pd.notna(r["age"]) else "?"
+        age = f"{int(r['age'])}" if pd.notna(r["age"]) else "?"
         val = f"{r['market_value_eur'] / 1e6:.1f}" if pd.notna(r["market_value_eur"]) else "?"
         gap = f"{r['value_gap']:+.1f}" if pd.notna(r["value_gap"]) else "?"
         print(f"{i + 1:>3}  {str(r['name'])[:23]:<24}{str(r['team'])[:19]:<20}{age:>4}{r['minutes']:>6.0f}"
@@ -245,7 +245,7 @@ def run_brief(service: ForecastService, text: str, replace: Optional[str] = None
     print("-" * len(head))
 
     def line(i, r, score):
-        age = f"{r['age']:.0f}" if pd.notna(r["age"]) else "?"
+        age = f"{int(r['age'])}" if pd.notna(r["age"]) else "?"
         val = f"{r['market_value_eur'] / 1e6:.1f}" if pd.notna(r["market_value_eur"]) else "?"
         gap = f"{r['value_gap']:+.1f}" if pd.notna(r.get("value_gap", np.nan)) else ""
         sty = f"{r['style_similarity']:.0f}" if pd.notna(r.get("style_similarity", np.nan)) else ""
@@ -315,7 +315,7 @@ def print_scout_picks(service: ForecastService, b, text: str, shortlist: pd.Data
             print(f"{'':>3}  {str(r['name'])[:22]:<23}{str(r['llm_club'])[:18] + '?':<20}{'':>4}{'':>7}{'':>6}{'':>7}{'':>6}  {r['flags']}")
             continue
         club = str(r.get("current_club") or r["team"])[:18]
-        age = f"{r['age']:.0f}" if pd.notna(r.get("age")) else "?"
+        age = f"{int(r['age'])}" if pd.notna(r.get("age")) else "?"
         val = f"{r['market_value_eur'] / 1e6:.1f}" if pd.notna(r.get("market_value_eur")) else "?"
         sty = f"{r['style_similarity']:.0f}" if pd.notna(r.get("style_similarity")) else ""
         rank = str(int(r["pool_rank"])) if pd.notna(r.get("pool_rank")) else "-"
@@ -385,6 +385,8 @@ def cmd_clubs(service: ForecastService, args) -> None:
 
 
 def main(argv: Optional[List[str]] = None) -> None:
+    from config import utf8_console
+    utf8_console()
     ap = argparse.ArgumentParser(prog="python -m forecast.predict", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--model", help="path to a saved model (default: the one forecast.build wrote)")

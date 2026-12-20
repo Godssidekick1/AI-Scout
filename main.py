@@ -16,7 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-from config import settings  # noqa: E402
+from config import settings, utf8_console  # noqa: E402
 
 VERDICT_ICON = {"GO": "✅", "CAUTION": "⚠️", "NO-GO": "❌"}
 
@@ -111,6 +111,7 @@ def print_report_text(result: dict, top_n: int = 5) -> None:
 
 
 def main():
+    utf8_console()
     parser = argparse.ArgumentParser(description="AI Scout — agentic football scouting")
     parser.add_argument("query", nargs="?", help="Scouting query in natural language")
     parser.add_argument("--format", choices=["text", "json"], default="text")

@@ -46,8 +46,8 @@ class RunContext:
         return self._sem
 
     def record_error(self, msg: str) -> None:
-        logger.warning(msg)
         if msg not in self.errors:
+            logger.warning(msg)
             self.errors.append(msg)
 
     async def once(self, key: str, source: str, factory: Callable[[], Awaitable[Any]]) -> Any:
@@ -68,6 +68,10 @@ class RunContext:
     # ── memoised lookups ───────────────────────────────────────
     async def league(self, league: str) -> List[Dict]:
         rows = await self.once(f"understat:{league}", "understat", lambda: self.understat.league_players(league))
+        older = self.understat.fallback_seasons.get(league)
+        if older is not None:
+            self.record_error(f"understat: {league} {self.understat.season} unavailable, "
+                              f"using the cached {older}-{str(older + 1)[-2:]} season")
         return rows or []
 
     async def search(self, league: str, position: Optional[str] = None, min_minutes: int = 0,
@@ -98,10 +102,38 @@ class RunContext:
             self._memo["forecast"] = asyncio.ensure_future(guarded())
         return await self._memo["forecast"]
 
-    async def market_profile(self, name: str) -> Optional[Dict]:
+    async def market_profile(self, name: str, team: Optional[str] = None) -> Optional[Dict]:
+        """Live Transfermarkt profile (with injuries); if the site refuses, the open dataset's
+        profile (age, value, contract, agent, no injuries), marked source='transfermarkt_dataset'."""
         if not settings.ENABLE_TRANSFERMARKT:
             return None
-        return await self.once(f"tm:{name.lower()}", "transfermarkt", lambda: self.transfermarkt.get_player_stats(name))
+
+        async def fetch():
+            live = await self.transfermarkt.get_player_stats(name)
+            if live:
+                return live
+            profiles = await self.dataset_profiles()
+            hit = profiles.lookup(name, team) if profiles else None
+            if hit:
+                self.record_error(f"transfermarkt: live site unavailable, using the open dataset "
+                                  f"(as of {hit['as_of']}; no injury history)")
+            return hit
+
+        return await self.once(f"tm:{name.lower()}", "transfermarkt", fetch)
+
+    async def dataset_profiles(self):
+        """The Transfermarkt open dataset, loaded once per run (None if not downloaded)."""
+        if "tm_dataset" not in self._memo:
+            from data_sources.transfermarkt_dataset import DatasetProfiles
+
+            async def load():
+                try:
+                    return await asyncio.to_thread(DatasetProfiles.load)
+                except Exception as e:  # noqa: BLE001 - a fallback must not break the run
+                    self.record_error(f"transfermarkt dataset unavailable: {e}")
+                    return None
+            self._memo["tm_dataset"] = asyncio.ensure_future(load())
+        return await self._memo["tm_dataset"]
 
     async def ea_ratings(self, name: str) -> Optional[Dict]:
         if not settings.ENABLE_EA_FC:

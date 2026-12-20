@@ -11,7 +11,7 @@ No API key needed.
 import json
 import logging
 import re
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from thefuzz import fuzz
 
@@ -96,6 +96,7 @@ class UnderstatSource(BaseSource):
     def __init__(self, cache: Optional[DataCache] = None, season: Optional[int] = None):
         self.cache = cache or DataCache()
         self.season = season or settings.UNDERSTAT_SEASON
+        self.fallback_seasons: Dict[str, int] = {}   # league -> older season used because this one was missing
         self.headers = {
             "User-Agent": "ai-scout/2.0 (portfolio project)",
             "Accept": "application/json, text/html;q=0.9",
@@ -105,9 +106,29 @@ class UnderstatSource(BaseSource):
 
     # ── fetching ───────────────────────────────────────────────
     async def league_players(self, league: str) -> List[Dict]:
-        """All players of one league this season, normalised to per-90 stats."""
+        """All players of one league, normalised to per-90 stats: this season, or the latest
+        cached season when this one can't be fetched (each row says which season it is)."""
+        season, raw = await self._latest_league_raw(league)
+        return [p for p in (self._normalise(r, league, season) for r in raw) if p]
+
+    async def _latest_league_raw(self, league: str) -> Tuple[int, List[Dict]]:
+        """This season's raw rows, else the newest cached season up to UNDERSTAT_FALLBACK_SEASONS back.
+        Without this, an Understat outage at the start of a season means no player can be verified.
+        (The forecast history loader calls _fetch_league_raw directly: it needs each exact season.)"""
         raw = await self._fetch_league_raw(league)
-        return [p for p in (self._normalise(r, league) for r in raw) if p]
+        if raw:
+            return self.season, raw
+        slug = UNDERSTAT_LEAGUES.get(league)
+        if not slug:
+            return self.season, []
+        for back in range(1, settings.UNDERSTAT_FALLBACK_SEASONS + 1):
+            season = self.season - back
+            cached = self.cache.get(f"understat:league:{slug}:{season}", stale_ok=True)
+            if cached and cached.get("players"):
+                self.fallback_seasons[league] = season
+                logger.warning("Understat: no %s data for %s; using the cached %s season", slug, self.season, season)
+                return season, cached["players"]
+        return self.season, []
 
     async def _fetch_league_raw(self, league: str) -> List[Dict]:
         slug = UNDERSTAT_LEAGUES.get(league)
@@ -178,7 +199,8 @@ class UnderstatSource(BaseSource):
             return []
 
     # ── normalising ────────────────────────────────────────────
-    def _normalise(self, p: Dict, league: str) -> Optional[Dict]:
+    def _normalise(self, p: Dict, league: str, season: Optional[int] = None) -> Optional[Dict]:
+        season = season or self.season
         name = p.get("player_name") or p.get("name")
         if not name:
             return None
@@ -209,7 +231,7 @@ class UnderstatSource(BaseSource):
             "xGBuildup_p90": per90("xGBuildup"),
             "yellow_cards": self._safe_int(p.get("yellow_cards")),
             "red_cards": self._safe_int(p.get("red_cards")),
-            "season": f"{self.season}-{str(self.season + 1)[-2:]}",
+            "season": f"{season}-{str(season + 1)[-2:]}",
         }
 
     # ── queries ────────────────────────────────────────────────

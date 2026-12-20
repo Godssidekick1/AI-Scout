@@ -34,7 +34,7 @@ async def check_backgrounds(state: Dict) -> Dict:
     candidates = state.get("candidates", [])
     results = await asyncio.gather(*(check_one(c) for c in candidates))
     reports = {r.player_id: r.model_dump() for r, _ in results}
-    errors = [e for _, errs in results for e in errs]
+    errors = list(dict.fromkeys(e for _, errs in results for e in errs))
     return {
         "character_reports": reports,
         "messages": [f"Background checks done for {len(reports)} candidates."],
@@ -47,9 +47,12 @@ async def check_one(cand: Dict):
     report = CharacterReport(player_id=cand["player_id"], player_name=cand["name"])
     errors: List[str] = []
 
-    market, news = await asyncio.gather(ctx.market_profile(cand["name"]), ctx.news_summary(cand["name"]))
+    market, news = await asyncio.gather(ctx.market_profile(cand["name"], cand.get("team")), ctx.news_summary(cand["name"]))
 
     injuries = (market or {}).get("injury_history") or []
+    if market is None or "injury_history" not in market:
+        errors.append("background_checker: no injury history (Transfermarkt site unavailable); "
+                      f"injury risk left at the default {report.injury_risk_score}")
     if injuries:
         report.sources.append("transfermarkt")
         report.injury_history = [

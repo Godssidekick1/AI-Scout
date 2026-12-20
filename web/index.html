@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI Scout</title>
+  <meta name="description" content="Describe the player you need. An agent searches five leagues, and the data has the final say.">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Instrument+Serif&family=JetBrains+Mono:wght@400&display=swap">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <canvas id="field" aria-hidden="true"></canvas>
+  <main class="page scout wrap" id="scout">
+    <section class="hero" id="hero">
+      <h1>Who are you looking for?</h1>
+      <p>Describe the player, the system and the budget. An agent searches five leagues, and the data has the final say.</p>
+      <div class="composer-dock" id="dock">
+        <form class="composer" id="composer">
+          <label class="sr-only" for="q">Describe the player you need</label>
+          <textarea id="q" rows="1" placeholder="An inverted winger for a 4-3-3, under 24, up to €60M…" autocomplete="off"></textarea>
+          <button class="send" id="send" type="submit" aria-label="Send" disabled></button>
+        </form>
+        <div class="composer-hint" id="hint">&nbsp;</div>
+      </div>
+      <div class="suggest" id="suggest" aria-label="Examples"></div>
+    </section>
+    <section class="thread" id="thread" aria-label="Conversation"></section>
+  </main>
+  <script type="module" src="assets/scout.js"></script>
+</body>
+</html>

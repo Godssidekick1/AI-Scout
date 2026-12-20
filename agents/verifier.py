@@ -5,7 +5,8 @@ Deterministic checks on every name the finder proposed. A player only becomes a
 candidate if they resolve to a real Understat record and pass the constraints:
 
     exists in top-5 league data -> enough minutes -> right role -> right league
-    -> age <= max (Transfermarkt age, else the agent's claim) -> value <= budget
+    -> age <= max (Transfermarkt age, else the agent's claim) -> not already at the target club
+    -> value <= budget
 
 Everything rejected is recorded with a reason. If fewer than MIN_VERIFIED_CANDIDATES
 survive, the graph routes back to the finder (with the rejections as feedback), up
@@ -14,13 +15,15 @@ to FINDER_MAX_ATTEMPTS times. This is the self-correcting loop of the pipeline.
 
 import asyncio
 import logging
+import re
+import unicodedata
 from typing import Dict, List, Optional, Tuple
 
 from analysis.league_normalizer import apply_league_tax
 from analysis.tactical_fit import statistical_rating
 from config import settings
 from core.context import get_context
-from core.tracing import traced_node
+from core.tracing import emit, traced_node
 from data_sources.understat_source import position_family, position_matches
 from models.llm_schemas import SearchConstraints
 from models.player_data import Candidate, ProposedCandidate
@@ -46,6 +49,7 @@ async def verify_candidates(state: Dict) -> Dict:
     accepted: List[Candidate] = []
     rejected: List[Dict] = []
     for p, (cand, reason) in zip(proposals, results):
+        emit({"type": "verify", "name": p.name, "ok": cand is not None, "reason": reason})
         if cand is None:
             rejected.append({"name": p.name, "reason": reason})
         elif cand.player_id in seen_ids:
@@ -67,11 +71,25 @@ async def verify_candidates(state: Dict) -> Dict:
     }
 
 
+_CLUB_NOISE = re.compile(r"\b(football club|fc|afc|cf|ac|sc|ssc|as|the|club|de|calcio)\b")
+
+
+def _club_key(name: str) -> str:
+    s = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
+    return " ".join(_CLUB_NOISE.sub(" ", re.sub(r"[^a-z0-9 ]", " ", s)).split())
+
+
+def same_club(a: str, b: str) -> bool:
+    """'Arsenal Football Club' and 'Arsenal' are the same club; 'Manchester City' and 'Manchester United' are not."""
+    ka, kb = _club_key(a), _club_key(b)
+    return bool(ka and kb) and (ka == kb or ka.startswith(kb + " ") or kb.startswith(ka + " "))
+
+
 async def check(p: ProposedCandidate, c: SearchConstraints) -> Tuple[Optional[Candidate], str]:
     ctx = get_context()
     stats = await ctx.find_player(p.name, p.team)
     if stats is None:
-        return None, f"not found in top-5 league data for {settings.UNDERSTAT_SEASON}"
+        return None, "not found in the latest available top-5 league data"
     if stats["minutes_played"] < c.min_minutes:
         return None, f"only {stats['minutes_played']} minutes (< {c.min_minutes})"
     if not position_matches(stats["understat_position"], c.position):
@@ -79,7 +97,7 @@ async def check(p: ProposedCandidate, c: SearchConstraints) -> Tuple[Optional[Ca
     if c.target_leagues and stats["league"] not in c.target_leagues:
         return None, f"plays in {stats['league']}, outside target leagues"
 
-    market, ea = await asyncio.gather(ctx.market_profile(stats["name"]), ctx.ea_ratings(stats["name"]))
+    market, ea = await asyncio.gather(ctx.market_profile(stats["name"], stats["team"]), ctx.ea_ratings(stats["name"]))
     market = market or {}
 
     age, age_source = market.get("age"), "transfermarkt"
@@ -89,6 +107,10 @@ async def check(p: ProposedCandidate, c: SearchConstraints) -> Tuple[Optional[Ca
         age_source = "unknown"
     if c.max_age and age is not None and age > c.max_age:
         return None, f"age {age} > {c.max_age}"
+
+    club = market.get("current_club") or (stats["team"] if "," not in stats["team"] else "")
+    if c.target_team and club and same_club(club, c.target_team):
+        return None, f"already plays for {c.target_team}"
 
     value = market.get("market_value_eur") or None
     if c.budget_max_m and value and value > c.budget_max_m:
@@ -123,6 +145,11 @@ async def attach_projection(cand: Candidate, c: SearchConstraints) -> None:
     import pandas as pd
     from agents.player_finder import projection_dict
     from forecast.roles import ROLES, role_scores
+    shares = service._profile_col(row.to_frame().T["us_id"], "position_shares").iloc[0]
+    if isinstance(shares, dict):
+        cand.positions = {k: round(float(v), 3) for k, v in sorted(shares.items(), key=lambda kv: -kv[1])}
+    elif isinstance(row.get("tm_sub_position"), str):
+        cand.positions = {row["tm_sub_position"]: 1.0}       # no lineup data: his listed position
     proj = await asyncio.to_thread(service.project, row.to_frame().T, c.target_team)
     r = proj.iloc[0]
     cand.projection = projection_dict(r)

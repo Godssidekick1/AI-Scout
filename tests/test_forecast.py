@@ -166,7 +166,7 @@ def test_candidates_respect_filters_and_rank_by_role_score(service, monkeypatch,
     df = service.candidates("poacher", n=8, max_age=26, max_value_eur=30e6)
     assert 0 < len(df) <= 8
     assert set(df["group"]) <= set(ROLES["poacher"].groups)
-    assert (df["age"].dropna() <= 26).all()
+    assert (np.floor(df["age"].dropna()) <= 26).all()          # whole years: 26.4 is 26
     assert (df["market_value_eur"].dropna() <= 30e6).all()
     assert list(df["role_score"]) == sorted(df["role_score"], reverse=True)
     assert {"pred_npxG", "lo_npxG", "hi_npxG", "value_gap", "style_similarity", "expected_minutes"} <= set(df.columns)
@@ -487,7 +487,7 @@ def test_winger_brief_returns_only_wingers_beating_the_bar_and_not_the_clubs_own
     strict = brief.parse("a left winger, 20 to 30", service)
     df2, _, _ = brief.search(strict, service, n=10)
     assert set(df2["tm_sub_position"]) <= {"Left Winger", "Left Midfield"}
-    assert df2["age"].between(20, 30).all()
+    assert np.floor(df2["age"]).between(20, 30).all()   # whole years: 30.5 is 30
 
 
 def test_broken_install_is_reported_once_not_retried(service, monkeypatch):
@@ -668,3 +668,23 @@ def test_hidden_gem_backtest_runs_on_synthetic(world):
     s = h.summarise(res, boots=50)
     assert set(s["method"]) >= {"model", "last season", "priciest", "pool (random)", "model minus last season"}
     assert ((res["n"] > 0) & res[h.OUTCOMES].le(1).all(axis=1)).all()
+
+
+def test_max_age_counts_whole_years(service):
+    """'Under 23' means max age 22, and a player aged 22.6 is 22: he stays in."""
+    role = next(iter(ROLES))
+    out = service.candidates(role, n=2000, max_age=22, min_minutes=0, min_position_share=0.0)
+    assert len(out) and (np.floor(out["age"]) <= 22).all()
+    assert (out["age"] > 22).any()
+
+
+def test_age_on_filters_on_age_today(service):
+    """The agent filters on age today: a player 23 at the start of his last season can be 25 now."""
+    from datetime import date
+    role = next(iter(ROLES))
+    season = int(service.ps["season"].max())
+    later = date(season + 2, 8, 1)                    # two years after that season started
+    then = service.candidates(role, n=2000, max_age=24, min_minutes=0, min_position_share=0.0)
+    now = service.candidates(role, n=2000, max_age=24, min_minutes=0, min_position_share=0.0, age_on=later)
+    assert len(now) < len(then)
+    assert (now["age_now"] <= 24).all() and (np.floor(now["age"]) <= 22).all()

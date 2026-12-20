@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 import pickle
+from datetime import date
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Tuple, Union
@@ -288,7 +289,7 @@ class ForecastService:
                    also_positions: Optional[Iterable[str]] = None, min_also_share: float = 0.1,
                    experience: Optional[Tuple[Iterable[str], int]] = None,
                    penalty_taker: bool = False, style_match: bool = False,
-                   min_pass_pct: Optional[float] = None) -> pd.DataFrame:
+                   min_pass_pct: Optional[float] = None, age_on: Optional[date] = None) -> pd.DataFrame:
         """Closest players to the role's style (or to `target`), projected to `to_team`, ranked by
         role score. `role_key` is a key of ROLES or a custom RoleProfile (see forecast.brief).
         Adds `value_gap`: how cheap the player looks for his projected output.
@@ -306,6 +307,10 @@ class ForecastService:
                             the ranking adds STYLE_WEIGHT x style (cosine) to the projected output score.
         min_pass_pct        pass completion (0-1) over his last two seasons with FBref passing data;
                             players without that data are left out.
+        age_on              apply max_age / min_age to ages on this date (the agent passes today)
+                            instead of at the start of his latest season, and return them as `age_now`.
+                            Without it a player who was 23 in August 2025 passes "under 25" in
+                            December 2026, when he is 25, and the verifier rejects him.
         Leagues and clubs to exclude are matched on the current club (Transfermarkt) as well as the
         last Understat one; players who have retired or left the covered leagues are dropped."""
         role: RoleProfile = ROLES[role_key] if isinstance(role_key, str) else role_key
@@ -319,10 +324,17 @@ class ForecastService:
             cur = cur[now_league.where(now_league.notna(), cur["league"]).isin(list(leagues))]
             now_club = now_club.loc[cur.index]
         # hard limits: an unknown age or value (no Transfermarkt match) does not pass them
+        age = cur["age"]
+        if age_on is not None:          # season-start age -> age on that date
+            start = pd.to_datetime(cur["season"].astype(int).astype(str) + "-08-01")
+            age = age + (pd.Timestamp(age_on) - start).dt.days / 365.25
         if max_age is not None:
-            cur = cur[cur["age"].notna() & (cur["age"] <= max_age)]
+            keep = age.notna() & (np.floor(age) <= max_age)     # whole years: 22.6 is 22
+            cur, age = cur[keep], age[keep]
         if min_age is not None:
-            cur = cur[cur["age"].notna() & (cur["age"] >= min_age)]
+            keep = age.notna() & (np.floor(age) >= min_age)
+            cur, age = cur[keep], age[keep]
+        age_now = dict(zip(cur["us_id"], age))
         teams = set(exclude_teams)
         cur = cur[~cur["us_id"].isin(set(exclude_ids)) & ~cur["team"].isin(teams)
                   & ~now_club.reindex(cur.index).isin(teams)]
@@ -388,4 +400,6 @@ class ForecastService:
             proj["also_share"] = self.position_share(proj["us_id"], set(also_positions)).to_numpy()
         if experience:
             proj["experience_minutes"] = self.league_minutes(proj["us_id"], experience[0]).to_numpy()
+        if age_on is not None:
+            proj["age_now"] = np.floor(proj["us_id"].map(age_now).astype(float))
         return proj.sort_values("fit", ascending=False).head(n).reset_index(drop=True)

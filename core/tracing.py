@@ -120,3 +120,13 @@ def traced_node(name: str):
                 return await fn(state)
         return inner
     return wrap
+
+
+def emit(event: Dict[str, Any]) -> None:
+    """Send a progress event to whoever is streaming the graph (the web UI's live agent panel).
+    A no-op outside a streamed run, so nodes can call it unconditionally."""
+    try:
+        from langgraph.config import get_stream_writer
+        get_stream_writer()(event)
+    except Exception:  # noqa: BLE001 - not inside a streamed graph run
+        pass

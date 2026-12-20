@@ -48,6 +48,9 @@ async def parse_request(state: Dict) -> Dict:
         constraints = fallback_parse(request)
 
     c = constraints
+    if c.min_minutes < settings.MIN_MINUTES_FLOOR:
+        # Gemini fills an unstated minimum with 0, which let 97-minute cameos top the shortlist
+        c.min_minutes = settings.MIN_MINUTES_FLOOR
     if c.role is None:
         c.role = role_from_text(f"{c.position} {request}")
     summary = f"Parsed request: {c.position}"

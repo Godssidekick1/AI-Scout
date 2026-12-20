@@ -1,0 +1,1441 @@
+{
+ "id": "centreback",
+ "query": "Ball-playing centre-back under 24 for Chelsea, budget 40M, from outside the Premier League",
+ "recorded": "2026-12-20",
+ "events": [
+  {
+   "type": "node_start",
+   "node": "request_parser",
+   "t": 0.01
+  },
+  {
+   "type": "node_end",
+   "node": "request_parser",
+   "messages": [
+    "Parsed request: centre-back, age <= 23, budget EUR 40M"
+   ],
+   "errors": [],
+   "detail": {
+    "constraints": {
+     "position": "centre-back",
+     "tactical_system": null,
+     "budget_max_m": 40.0,
+     "max_age": 23,
+     "benchmark_player": null,
+     "key_attributes": [
+      "ball-playing"
+     ],
+     "target_leagues": [
+      "la_liga",
+      "bundesliga",
+      "serie_a",
+      "ligue_1"
+     ],
+     "min_minutes": 600,
+     "role": "ball_playing_cb",
+     "target_team": "Chelsea"
+    }
+   },
+   "failed": false,
+   "t": 0.02
+  },
+  {
+   "type": "node_start",
+   "node": "player_finder",
+   "t": 0.02
+  },
+  {
+   "type": "agent_tool",
+   "step": 1,
+   "tool": "find_role_candidates",
+   "args": {
+    "leagues": [
+     "la_liga",
+     "bundesliga",
+     "serie_a",
+     "ligue_1"
+    ],
+    "max_value_m": 40,
+    "role": "ball_playing_cb",
+    "max_age": 23
+   },
+   "t": 2.0
+  },
+  {
+   "type": "agent_tool",
+   "step": 2,
+   "tool": "search_league_players",
+   "args": {
+    "position": "centre-back",
+    "league": "bundesliga",
+    "min_minutes": 600,
+    "sort_by": "xGBuildup_p90"
+   },
+   "t": 10.17
+  },
+  {
+   "type": "agent_tool",
+   "step": 3,
+   "tool": "search_league_players",
+   "args": {
+    "position": "centre-back",
+    "league": "ligue_1",
+    "sort_by": "xGBuildup_p90",
+    "min_minutes": 600
+   },
+   "t": 12.74
+  },
+  {
+   "type": "agent_tool",
+   "step": 4,
+   "tool": "search_league_players",
+   "args": {
+    "league": "la_liga",
+    "sort_by": "xGBuildup_p90",
+    "position": "centre-back",
+    "min_minutes": 600
+   },
+   "t": 14.95
+  },
+  {
+   "type": "agent_tool",
+   "step": 5,
+   "tool": "search_league_players",
+   "args": {
+    "sort_by": "xGBuildup_p90",
+    "league": "serie_a",
+    "position": "centre-back",
+    "min_minutes": 600
+   },
+   "t": 17.78
+  },
+  {
+   "type": "agent_tool",
+   "step": 6,
+   "tool": "get_market_profile",
+   "args": {
+    "name": "Jacobo Ram\u00f3n"
+   },
+   "t": 19.87
+  },
+  {
+   "type": "agent_tool",
+   "step": 7,
+   "tool": "get_market_profile",
+   "args": {
+    "name": "Giorgio Scalvini"
+   },
+   "t": 20.94
+  },
+  {
+   "type": "agent_submit",
+   "step": 8,
+   "players": [
+    "Jacobo Ram\u00f3n",
+    "Tarik Muharemovic",
+    "Giorgio Scalvini",
+    "Javier Rodr\u00edguez",
+    "Luca Marianucci",
+    "Nicol\u00f2 Bertola",
+    "Ra\u00fal",
+    "Oliver Provstgaard",
+    "Mat\u00edas Moreno",
+    "Pietro Comuzzo"
+   ],
+   "t": 22.67
+  },
+  {
+   "type": "node_end",
+   "node": "player_finder",
+   "messages": [
+    "Finder attempt 1 (agent): proposed 10 players."
+   ],
+   "errors": [],
+   "detail": {
+    "attempt": 1,
+    "proposals": [
+     "Jacobo Ram\u00f3n",
+     "Tarik Muharemovic",
+     "Giorgio Scalvini",
+     "Javier Rodr\u00edguez",
+     "Luca Marianucci",
+     "Nicol\u00f2 Bertola",
+     "Ra\u00fal",
+     "Oliver Provstgaard",
+     "Mat\u00edas Moreno",
+     "Pietro Comuzzo"
+    ]
+   },
+   "failed": false,
+   "t": 22.67
+  },
+  {
+   "type": "node_start",
+   "node": "verifier",
+   "t": 22.67
+  },
+  {
+   "type": "verify",
+   "name": "Jacobo Ram\u00f3n",
+   "ok": true,
+   "reason": "",
+   "t": 94.83
+  },
+  {
+   "type": "verify",
+   "name": "Tarik Muharemovic",
+   "ok": true,
+   "reason": "",
+   "t": 94.83
+  },
+  {
+   "type": "verify",
+   "name": "Giorgio Scalvini",
+   "ok": true,
+   "reason": "",
+   "t": 94.83
+  },
+  {
+   "type": "verify",
+   "name": "Javier Rodr\u00edguez",
+   "ok": true,
+   "reason": "",
+   "t": 94.83
+  },
+  {
+   "type": "verify",
+   "name": "Luca Marianucci",
+   "ok": true,
+   "reason": "",
+   "t": 94.83
+  },
+  {
+   "type": "verify",
+   "name": "Nicol\u00f2 Bertola",
+   "ok": true,
+   "reason": "",
+   "t": 94.83
+  },
+  {
+   "type": "verify",
+   "name": "Ra\u00fal",
+   "ok": true,
+   "reason": "",
+   "t": 94.83
+  },
+  {
+   "type": "verify",
+   "name": "Oliver Provstgaard",
+   "ok": true,
+   "reason": "",
+   "t": 94.83
+  },
+  {
+   "type": "verify",
+   "name": "Mat\u00edas Moreno",
+   "ok": true,
+   "reason": "",
+   "t": 94.83
+  },
+  {
+   "type": "verify",
+   "name": "Pietro Comuzzo",
+   "ok": true,
+   "reason": "",
+   "t": 94.83
+  },
+  {
+   "type": "node_end",
+   "node": "verifier",
+   "messages": [
+    "Verifier: 10 of 10 proposals verified; 10 candidates in pool."
+   ],
+   "errors": [],
+   "detail": {
+    "verified": [
+     "Giorgio Scalvini",
+     "Luca Marianucci",
+     "Ra\u00fal",
+     "Jacobo Ram\u00f3n",
+     "Javier Rodr\u00edguez",
+     "Mat\u00edas Moreno",
+     "Pietro Comuzzo",
+     "Oliver Provstgaard",
+     "Tarik Muharemovic",
+     "Nicol\u00f2 Bertola"
+    ],
+    "rejected": []
+   },
+   "failed": false,
+   "t": 94.83
+  },
+  {
+   "type": "node_start",
+   "node": "background_checker",
+   "t": 94.83
+  },
+  {
+   "type": "node_start",
+   "node": "financial_analyst",
+   "t": 94.83
+  },
+  {
+   "type": "node_end",
+   "node": "financial_analyst",
+   "messages": [
+    "Financial analysis done for 10 candidates."
+   ],
+   "errors": [],
+   "detail": {
+    "players": 10
+   },
+   "failed": false,
+   "t": 95.78
+  },
+  {
+   "type": "node_end",
+   "node": "background_checker",
+   "messages": [
+    "Background checks done for 10 candidates."
+   ],
+   "errors": [
+    "background_checker: no injury history (Transfermarkt site unavailable); injury risk left at the default 2.0"
+   ],
+   "detail": {
+    "players": 10
+   },
+   "failed": false,
+   "t": 106.06
+  },
+  {
+   "type": "node_start",
+   "node": "report_writer",
+   "t": 106.06
+  },
+  {
+   "type": "node_end",
+   "node": "report_writer",
+   "messages": [
+    "Wrote 10 reports. Top: Luca Marianucci (57.7/100, CAUTION)"
+   ],
+   "errors": [],
+   "detail": {
+    "reports": 10
+   },
+   "failed": false,
+   "t": 109.36
+  }
+ ],
+ "result": {
+  "constraints": {
+   "position": "centre-back",
+   "tactical_system": null,
+   "budget_max_m": 40.0,
+   "max_age": 23,
+   "benchmark_player": null,
+   "key_attributes": [
+    "ball-playing"
+   ],
+   "target_leagues": [
+    "la_liga",
+    "bundesliga",
+    "serie_a",
+    "ligue_1"
+   ],
+   "min_minutes": 600,
+   "role": "ball_playing_cb",
+   "target_team": "Chelsea"
+  },
+  "reports": [
+   {
+    "player_id": "us:11876",
+    "player_name": "Luca Marianucci",
+    "position": "centre-back",
+    "understat_position": "D S",
+    "age": 22,
+    "team": "Napoli,Torino",
+    "league": "serie_a",
+    "season": "2025-26",
+    "tactical_fit_score": 30.8,
+    "tactical_fit_coverage": 0.8,
+    "statistical_rating": 55.5,
+    "character_score": 7.5,
+    "financial_viability": 77.2,
+    "injury_risk": 2.0,
+    "overall_score": 57.7,
+    "verdict": "CAUTION",
+    "strengths": [
+     "Strong contributor to build-up play"
+    ],
+    "weaknesses": [
+     "Small sample: 688 minutes"
+    ],
+    "risk_factors": [
+     "No major risk factors identified"
+    ],
+    "similar_players": [
+     "Javier Rodr\u00edguez",
+     "Oliver Provstgaard",
+     "Mat\u00edas Moreno"
+    ],
+    "benchmark_comparison": {},
+    "key_stats": {
+     "minutes_played": 688.0,
+     "goals": 0.0,
+     "assists": 1.0,
+     "npxG_p90": 0.003,
+     "xA_p90": 0.109,
+     "key_passes_p90": 0.89,
+     "xGChain_p90": 0.49,
+     "xGBuildup_p90": 0.381
+    },
+    "projection": {
+     "pred_npxG": 0.043,
+     "lo_npxG": 0.0,
+     "hi_npxG": 0.15,
+     "pred_xA": 0.052,
+     "lo_xA": 0.0,
+     "hi_xA": 0.138,
+     "pred_key_passes": 0.472,
+     "lo_key_passes": 0.0,
+     "hi_key_passes": 1.005,
+     "pred_xGChain": 0.478,
+     "lo_xGChain": 0.281,
+     "hi_xGChain": 0.675,
+     "pred_xGBuildup": 0.459,
+     "lo_xGBuildup": 0.319,
+     "hi_xGBuildup": 0.6,
+     "expected_minutes": 974.0
+    },
+    "role_score": 0.37,
+    "value_gap": 1.15,
+    "character_report": {
+     "player_id": "us:11876",
+     "player_name": "Luca Marianucci",
+     "attitude_score": 7.5,
+     "discipline_issues": [],
+     "injury_history": [],
+     "injury_risk_score": 2.0,
+     "total_days_injured": 0,
+     "maturity_assessment": "The provided articles do not contain sufficient information to assess the player's professional maturity.",
+     "locker_room_presence": "Unknown",
+     "key_concerns": [],
+     "sources": [
+      "serper_news",
+      "understat"
+     ]
+    },
+    "financial_assessment": {
+     "player_id": "us:11876",
+     "player_name": "Luca Marianucci",
+     "current_market_value_eur": 7.0,
+     "market_value_is_estimate": false,
+     "contract_end_date": "2030-06-30",
+     "years_remaining": 3.5,
+     "agent": "",
+     "estimated_wage_weekly_eur": 21000.0,
+     "value_for_money_score": 77.2,
+     "transfer_feasibility": "Easy"
+    },
+    "executive_summary": "Luca Marianucci fits the general tactical system moderately well as a centre-back. His number one strength is being a strong contributor to build-up play, supported by a projected xGBuildup of 0.459 per 90 (range 0.319 to 0.6). The primary risk is his small sample size of just 688 minutes played. The clear recommendation is caution regarding his limited exposure.",
+    "why_recommended": "High xGBuildup and creative distribution metrics among young Serie A central defenders",
+    "positions": {
+     "Centre-Back": 0.962,
+     "Defensive Midfield": 0.038
+    },
+    "data_sources": [
+     "forecast",
+     "serper_news",
+     "transfermarkt",
+     "understat"
+    ]
+   },
+   {
+    "player_id": "us:9107",
+    "player_name": "Giorgio Scalvini",
+    "position": "centre-back",
+    "understat_position": "D S",
+    "age": 23,
+    "team": "Atalanta",
+    "league": "serie_a",
+    "season": "2025-26",
+    "tactical_fit_score": 33.8,
+    "tactical_fit_coverage": 0.8,
+    "statistical_rating": 54.5,
+    "character_score": 7.5,
+    "financial_viability": 45.6,
+    "injury_risk": 2.0,
+    "overall_score": 53.6,
+    "verdict": "CAUTION",
+    "strengths": [
+     "Strong contributor to build-up play"
+    ],
+    "weaknesses": [
+     "No major statistical weaknesses"
+    ],
+    "risk_factors": [
+     "No major risk factors identified"
+    ],
+    "similar_players": [
+     "Ra\u00fal",
+     "Jacobo Ram\u00f3n",
+     "Tarik Muharemovic"
+    ],
+    "benchmark_comparison": {},
+    "key_stats": {
+     "minutes_played": 1841.0,
+     "goals": 3.0,
+     "assists": 1.0,
+     "npxG_p90": 0.161,
+     "xA_p90": 0.065,
+     "key_passes_p90": 0.581,
+     "xGChain_p90": 0.513,
+     "xGBuildup_p90": 0.421
+    },
+    "projection": {
+     "pred_npxG": 0.115,
+     "lo_npxG": 0.023,
+     "hi_npxG": 0.207,
+     "pred_xA": 0.048,
+     "lo_xA": 0.0,
+     "hi_xA": 0.123,
+     "pred_key_passes": 0.415,
+     "lo_key_passes": 0.0,
+     "hi_key_passes": 0.879,
+     "pred_xGChain": 0.49,
+     "lo_xGChain": 0.32,
+     "hi_xGChain": 0.66,
+     "pred_xGBuildup": 0.424,
+     "lo_xGBuildup": 0.303,
+     "hi_xGBuildup": 0.545,
+     "expected_minutes": 1686.0
+    },
+    "role_score": 0.3,
+    "value_gap": -0.59,
+    "character_report": {
+     "player_id": "us:9107",
+     "player_name": "Giorgio Scalvini",
+     "attitude_score": 7.5,
+     "discipline_issues": [],
+     "injury_history": [],
+     "injury_risk_score": 2.0,
+     "total_days_injured": 0,
+     "maturity_assessment": "The provided articles contain no information regarding the player's professional maturity.",
+     "locker_room_presence": "Unknown",
+     "key_concerns": [],
+     "sources": [
+      "serper_news",
+      "understat"
+     ]
+    },
+    "financial_assessment": {
+     "player_id": "us:9107",
+     "player_name": "Giorgio Scalvini",
+     "current_market_value_eur": 38.0,
+     "market_value_is_estimate": false,
+     "contract_end_date": "2028-06-30",
+     "years_remaining": 1.5,
+     "agent": "",
+     "estimated_wage_weekly_eur": 114000.0,
+     "value_for_money_score": 45.6,
+     "transfer_feasibility": "Tight"
+    },
+    "executive_summary": "Giorgio Scalvini is a reasonable tactical fit for the centre-back position within the general system. His primary strength lies in being a strong contributor to build-up play, underpinned by a projected xGChain of 0.49 per 90 (range 0.32 to 0.66). There are no major risk factors identified in his profile. A cautious approach is recommended given his high valuation and current evaluation metrics.",
+    "why_recommended": "Proven top-tier young ball-playing centre-back at Atalanta fitting within the \u20ac40M ceiling",
+    "positions": {
+     "Centre-Back": 0.97,
+     "Defensive Midfield": 0.03
+    },
+    "data_sources": [
+     "forecast",
+     "serper_news",
+     "transfermarkt",
+     "understat"
+    ]
+   },
+   {
+    "player_id": "us:13083",
+    "player_name": "Mat\u00edas Moreno",
+    "position": "centre-back",
+    "understat_position": "D S",
+    "age": 23,
+    "team": "Levante",
+    "league": "la_liga",
+    "season": "2025-26",
+    "tactical_fit_score": 17.3,
+    "tactical_fit_coverage": 0.8,
+    "statistical_rating": 55.9,
+    "character_score": 7.5,
+    "financial_viability": 70.3,
+    "injury_risk": 2.0,
+    "overall_score": 52.7,
+    "verdict": "CAUTION",
+    "strengths": [
+     "Balanced statistical profile"
+    ],
+    "weaknesses": [
+     "No major statistical weaknesses"
+    ],
+    "risk_factors": [
+     "No major risk factors identified"
+    ],
+    "similar_players": [
+     "Oliver Provstgaard",
+     "Javier Rodr\u00edguez",
+     "Pietro Comuzzo"
+    ],
+    "benchmark_comparison": {},
+    "key_stats": {
+     "minutes_played": 2265.0,
+     "goals": 0.0,
+     "assists": 0.0,
+     "npxG_p90": 0.044,
+     "xA_p90": 0.024,
+     "key_passes_p90": 0.28,
+     "xGChain_p90": 0.295,
+     "xGBuildup_p90": 0.274
+    },
+    "projection": {
+     "pred_npxG": 0.055,
+     "lo_npxG": 0.0,
+     "hi_npxG": 0.149,
+     "pred_xA": 0.035,
+     "lo_xA": 0.0,
+     "hi_xA": 0.111,
+     "pred_key_passes": 0.388,
+     "lo_key_passes": 0.0,
+     "hi_key_passes": 0.861,
+     "pred_xGChain": 0.453,
+     "lo_xGChain": 0.279,
+     "hi_xGChain": 0.627,
+     "pred_xGBuildup": 0.471,
+     "lo_xGBuildup": 0.347,
+     "hi_xGBuildup": 0.594,
+     "expected_minutes": 1538.0
+    },
+    "role_score": 0.39,
+    "value_gap": 1.49,
+    "character_report": {
+     "player_id": "us:13083",
+     "player_name": "Mat\u00edas Moreno",
+     "attitude_score": 7.5,
+     "discipline_issues": [],
+     "injury_history": [],
+     "injury_risk_score": 2.0,
+     "total_days_injured": 0,
+     "maturity_assessment": "The provided articles contain no information regarding the player's professional maturity.",
+     "locker_room_presence": "Unknown",
+     "key_concerns": [],
+     "sources": [
+      "serper_news",
+      "understat"
+     ]
+    },
+    "financial_assessment": {
+     "player_id": "us:13083",
+     "player_name": "Mat\u00edas Moreno",
+     "current_market_value_eur": 6.0,
+     "market_value_is_estimate": false,
+     "contract_end_date": "2029-06-30",
+     "years_remaining": 2.5,
+     "agent": "ADA SPORTS",
+     "estimated_wage_weekly_eur": 18000.0,
+     "value_for_money_score": 70.3,
+     "transfer_feasibility": "Easy"
+    },
+    "executive_summary": "Mat\u00edas Moreno displays limited tactical fit for the general system at centre-back. His primary strength is a balanced statistical profile, complemented by a projected xGBuildup of 0.471 per 90 (range 0.347 to 0.594). No major risk factors are currently associated with his profile. The recommendation is to proceed with caution due to the modest tactical alignment.",
+    "why_recommended": "Strong progression numbers out of La Liga with Levante, well within budget",
+    "positions": {
+     "Centre-Back": 0.971,
+     "Right Midfield": 0.029
+    },
+    "data_sources": [
+     "forecast",
+     "serper_news",
+     "transfermarkt",
+     "understat"
+    ]
+   },
+   {
+    "player_id": "us:9561",
+    "player_name": "Nicol\u00f2 Bertola",
+    "position": "centre-back",
+    "understat_position": "D S",
+    "age": 23,
+    "team": "Udinese",
+    "league": "serie_a",
+    "season": "2025-26",
+    "tactical_fit_score": 15.2,
+    "tactical_fit_coverage": 0.8,
+    "statistical_rating": 51.0,
+    "character_score": 7.5,
+    "financial_viability": 62.5,
+    "injury_risk": 2.0,
+    "overall_score": 49.7,
+    "verdict": "NO-GO",
+    "strengths": [
+     "Balanced statistical profile"
+    ],
+    "weaknesses": [
+     "No major statistical weaknesses"
+    ],
+    "risk_factors": [
+     "No major risk factors identified"
+    ],
+    "similar_players": [
+     "Luca Marianucci",
+     "Giorgio Scalvini",
+     "Tarik Muharemovic"
+    ],
+    "benchmark_comparison": {},
+    "key_stats": {
+     "minutes_played": 1756.0,
+     "goals": 0.0,
+     "assists": 1.0,
+     "npxG_p90": 0.043,
+     "xA_p90": 0.067,
+     "key_passes_p90": 0.479,
+     "xGChain_p90": 0.196,
+     "xGBuildup_p90": 0.124
+    },
+    "projection": {
+     "pred_npxG": 0.061,
+     "lo_npxG": 0.0,
+     "hi_npxG": 0.158,
+     "pred_xA": 0.061,
+     "lo_xA": 0.0,
+     "hi_xA": 0.139,
+     "pred_key_passes": 0.431,
+     "lo_key_passes": 0.0,
+     "hi_key_passes": 0.917,
+     "pred_xGChain": 0.337,
+     "lo_xGChain": 0.158,
+     "hi_xGChain": 0.516,
+     "pred_xGBuildup": 0.297,
+     "lo_xGBuildup": 0.17,
+     "hi_xGBuildup": 0.424,
+     "expected_minutes": 1371.0
+    },
+    "role_score": 0.07,
+    "value_gap": 1.39,
+    "character_report": {
+     "player_id": "us:9561",
+     "player_name": "Nicol\u00f2 Bertola",
+     "attitude_score": 7.5,
+     "discipline_issues": [],
+     "injury_history": [],
+     "injury_risk_score": 2.0,
+     "total_days_injured": 0,
+     "maturity_assessment": "The provided news snippets contain no information regarding the player's professional maturity.",
+     "locker_room_presence": "Unknown",
+     "key_concerns": [],
+     "sources": [
+      "serper_news",
+      "understat"
+     ]
+    },
+    "financial_assessment": {
+     "player_id": "us:9561",
+     "player_name": "Nicol\u00f2 Bertola",
+     "current_market_value_eur": 7.0,
+     "market_value_is_estimate": false,
+     "contract_end_date": "2030-06-30",
+     "years_remaining": 3.5,
+     "agent": "TMP SOCCER srl",
+     "estimated_wage_weekly_eur": 21000.0,
+     "value_for_money_score": 62.5,
+     "transfer_feasibility": "Easy"
+    },
+    "executive_summary": "Nicol\u00f2 Bertola offers a low tactical fit for the centre-back role in the general system. His number one strength is a balanced statistical profile, with a projected xGChain next season of 0.337 per 90 (range 0.158 to 0.516). No major risks are noted in his evaluation. The clear recommendation is a definitive no-go.",
+    "why_recommended": "Emerging ball-playing defender in Serie A with strong underlying progression numbers",
+    "positions": {
+     "Centre-Back": 0.75,
+     "Left Midfield": 0.15,
+     "Right-Back": 0.1
+    },
+    "data_sources": [
+     "forecast",
+     "serper_news",
+     "transfermarkt",
+     "understat"
+    ]
+   },
+   {
+    "player_id": "us:12180",
+    "player_name": "Javier Rodr\u00edguez",
+    "position": "centre-back",
+    "understat_position": "D S",
+    "age": 23,
+    "team": "Celta Vigo",
+    "league": "la_liga",
+    "season": "2025-26",
+    "tactical_fit_score": 18.1,
+    "tactical_fit_coverage": 0.8,
+    "statistical_rating": 53.8,
+    "character_score": 7.5,
+    "financial_viability": 44.3,
+    "injury_risk": 2.0,
+    "overall_score": 48.5,
+    "verdict": "NO-GO",
+    "strengths": [
+     "Balanced statistical profile"
+    ],
+    "weaknesses": [
+     "No major statistical weaknesses"
+    ],
+    "risk_factors": [
+     "No major risk factors identified"
+    ],
+    "similar_players": [
+     "Mat\u00edas Moreno",
+     "Oliver Provstgaard",
+     "Pietro Comuzzo"
+    ],
+    "benchmark_comparison": {},
+    "key_stats": {
+     "minutes_played": 2568.0,
+     "goals": 0.0,
+     "assists": 1.0,
+     "npxG_p90": 0.03,
+     "xA_p90": 0.033,
+     "key_passes_p90": 0.308,
+     "xGChain_p90": 0.307,
+     "xGBuildup_p90": 0.29
+    },
+    "projection": {
+     "pred_npxG": 0.061,
+     "lo_npxG": 0.0,
+     "hi_npxG": 0.15,
+     "pred_xA": 0.045,
+     "lo_xA": 0.0,
+     "hi_xA": 0.118,
+     "pred_key_passes": 0.434,
+     "lo_key_passes": 0.0,
+     "hi_key_passes": 0.884,
+     "pred_xGChain": 0.437,
+     "lo_xGChain": 0.273,
+     "hi_xGChain": 0.602,
+     "pred_xGBuildup": 0.393,
+     "lo_xGBuildup": 0.276,
+     "hi_xGBuildup": 0.51,
+     "expected_minutes": 1944.0
+    },
+    "role_score": 0.25,
+    "value_gap": -0.13,
+    "character_report": {
+     "player_id": "us:12180",
+     "player_name": "Javier Rodr\u00edguez",
+     "attitude_score": 7.5,
+     "discipline_issues": [],
+     "injury_history": [],
+     "injury_risk_score": 2.0,
+     "total_days_injured": 0,
+     "maturity_assessment": "The provided articles do not contain any information regarding the player's professional maturity.",
+     "locker_room_presence": "Unknown",
+     "key_concerns": [],
+     "sources": [
+      "serper_news",
+      "understat"
+     ]
+    },
+    "financial_assessment": {
+     "player_id": "us:12180",
+     "player_name": "Javier Rodr\u00edguez",
+     "current_market_value_eur": 18.0,
+     "market_value_is_estimate": false,
+     "contract_end_date": "2028-06-30",
+     "years_remaining": 1.5,
+     "agent": "PROTIO SPORT",
+     "estimated_wage_weekly_eur": 54000.0,
+     "value_for_money_score": 44.3,
+     "transfer_feasibility": "Easy"
+    },
+    "executive_summary": "Javier Rodr\u00edguez provides a minimal tactical fit for the centre-back requirements. His primary strength is a balanced statistical profile, reinforced by a projected xGChain of 0.437 per 90 (range 0.273 to 0.602). There are no major risks identified in his background. The recommendation is a no-go for this target.",
+    "why_recommended": "Highly reliable ball-playing centre-back at Celta Vigo with excellent style match for a possession system",
+    "positions": {
+     "Centre-Back": 0.913,
+     "Right-Back": 0.087
+    },
+    "data_sources": [
+     "forecast",
+     "serper_news",
+     "transfermarkt",
+     "understat"
+    ]
+   },
+   {
+    "player_id": "us:11902",
+    "player_name": "Pietro Comuzzo",
+    "position": "centre-back",
+    "understat_position": "D S",
+    "age": 21,
+    "team": "Fiorentina",
+    "league": "serie_a",
+    "season": "2025-26",
+    "tactical_fit_score": 14.2,
+    "tactical_fit_coverage": 0.8,
+    "statistical_rating": 53.5,
+    "character_score": 7.5,
+    "financial_viability": 42.9,
+    "injury_risk": 2.0,
+    "overall_score": 47.1,
+    "verdict": "NO-GO",
+    "strengths": [
+     "Balanced statistical profile"
+    ],
+    "weaknesses": [
+     "No major statistical weaknesses"
+    ],
+    "risk_factors": [
+     "Discipline: 1 issue(s)"
+    ],
+    "similar_players": [
+     "Ra\u00fal",
+     "Mat\u00edas Moreno",
+     "Javier Rodr\u00edguez"
+    ],
+    "benchmark_comparison": {},
+    "key_stats": {
+     "minutes_played": 1697.0,
+     "goals": 1.0,
+     "assists": 0.0,
+     "npxG_p90": 0.037,
+     "xA_p90": 0.002,
+     "key_passes_p90": 0.135,
+     "xGChain_p90": 0.269,
+     "xGBuildup_p90": 0.264
+    },
+    "projection": {
+     "pred_npxG": 0.042,
+     "lo_npxG": 0.0,
+     "hi_npxG": 0.135,
+     "pred_xA": 0.015,
+     "lo_xA": 0.0,
+     "hi_xA": 0.091,
+     "pred_key_passes": 0.193,
+     "lo_key_passes": 0.0,
+     "hi_key_passes": 0.661,
+     "pred_xGChain": 0.361,
+     "lo_xGChain": 0.189,
+     "hi_xGChain": 0.533,
+     "pred_xGBuildup": 0.385,
+     "lo_xGBuildup": 0.262,
+     "hi_xGBuildup": 0.507,
+     "expected_minutes": 1613.0
+    },
+    "role_score": 0.23,
+    "value_gap": -0.12,
+    "character_report": {
+     "player_id": "us:11902",
+     "player_name": "Pietro Comuzzo",
+     "attitude_score": 7.5,
+     "discipline_issues": [
+      "Committed a bad foul during a match against Inter Milan."
+     ],
+     "injury_history": [],
+     "injury_risk_score": 2.0,
+     "total_days_injured": 0,
+     "maturity_assessment": "The articles provide insufficient information to assess professional maturity, noting only a standard on-field foul.",
+     "locker_room_presence": "Unknown",
+     "key_concerns": [],
+     "sources": [
+      "serper_news",
+      "understat"
+     ]
+    },
+    "financial_assessment": {
+     "player_id": "us:11902",
+     "player_name": "Pietro Comuzzo",
+     "current_market_value_eur": 18.0,
+     "market_value_is_estimate": false,
+     "contract_end_date": "2029-06-30",
+     "years_remaining": 2.5,
+     "agent": "MM-Management",
+     "estimated_wage_weekly_eur": 36000.0,
+     "value_for_money_score": 42.9,
+     "transfer_feasibility": "Easy"
+    },
+    "executive_summary": "Pietro Comuzzo exhibits a poor tactical fit for the general centre-back role. His number one strength is a balanced statistical profile, supported by a projected xGChain of 0.361 per 90 (range 0.189 to 0.533). The primary risk is discipline, with one recorded issue. The clear recommendation is a no-go.",
+    "why_recommended": "Promising young Serie A centre-back with high technical ceiling for ball-playing duties",
+    "positions": {
+     "Centre-Back": 0.968,
+     "Right-Back": 0.032
+    },
+    "data_sources": [
+     "forecast",
+     "serper_news",
+     "transfermarkt",
+     "understat"
+    ]
+   },
+   {
+    "player_id": "us:13447",
+    "player_name": "Oliver Provstgaard",
+    "position": "centre-back",
+    "understat_position": "D S",
+    "age": 23,
+    "team": "Lazio",
+    "league": "serie_a",
+    "season": "2025-26",
+    "tactical_fit_score": 14.3,
+    "tactical_fit_coverage": 0.8,
+    "statistical_rating": 52.7,
+    "character_score": 7.5,
+    "financial_viability": 43.2,
+    "injury_risk": 2.0,
+    "overall_score": 46.9,
+    "verdict": "NO-GO",
+    "strengths": [
+     "Balanced statistical profile"
+    ],
+    "weaknesses": [
+     "No major statistical weaknesses"
+    ],
+    "risk_factors": [
+     "No major risk factors identified"
+    ],
+    "similar_players": [
+     "Mat\u00edas Moreno",
+     "Javier Rodr\u00edguez",
+     "Ra\u00fal"
+    ],
+    "benchmark_comparison": {},
+    "key_stats": {
+     "minutes_played": 1515.0,
+     "goals": 0.0,
+     "assists": 0.0,
+     "npxG_p90": 0.034,
+     "xA_p90": 0.033,
+     "key_passes_p90": 0.202,
+     "xGChain_p90": 0.235,
+     "xGBuildup_p90": 0.207
+    },
+    "projection": {
+     "pred_npxG": 0.051,
+     "lo_npxG": 0.0,
+     "hi_npxG": 0.147,
+     "pred_xA": 0.037,
+     "lo_xA": 0.0,
+     "hi_xA": 0.114,
+     "pred_key_passes": 0.234,
+     "lo_key_passes": 0.0,
+     "hi_key_passes": 0.715,
+     "pred_xGChain": 0.366,
+     "lo_xGChain": 0.19,
+     "hi_xGChain": 0.543,
+     "pred_xGBuildup": 0.358,
+     "lo_xGBuildup": 0.232,
+     "hi_xGBuildup": 0.483,
+     "expected_minutes": 1440.0
+    },
+    "role_score": 0.18,
+    "value_gap": 0.0,
+    "character_report": {
+     "player_id": "us:13447",
+     "player_name": "Oliver Provstgaard",
+     "attitude_score": 7.5,
+     "discipline_issues": [],
+     "injury_history": [],
+     "injury_risk_score": 2.0,
+     "total_days_injured": 0,
+     "maturity_assessment": "The provided articles contain no specific information regarding the player's professional maturity.",
+     "locker_room_presence": "Unknown",
+     "key_concerns": [],
+     "sources": [
+      "serper_news",
+      "understat"
+     ]
+    },
+    "financial_assessment": {
+     "player_id": "us:13447",
+     "player_name": "Oliver Provstgaard",
+     "current_market_value_eur": 16.0,
+     "market_value_is_estimate": false,
+     "contract_end_date": "2029-06-30",
+     "years_remaining": 2.5,
+     "agent": "BTAM",
+     "estimated_wage_weekly_eur": 48000.0,
+     "value_for_money_score": 43.2,
+     "transfer_feasibility": "Easy"
+    },
+    "executive_summary": "Oliver Provstgaard struggles to provide adequate tactical fit for the centre-back position. His key strength is a balanced statistical profile, which includes a projected xGChain of 0.366 per 90 (range 0.19 to 0.543). There are no major risk factors identified for him. Given the low overall metrics, the recommendation is a no-go.",
+    "why_recommended": "Young ball-playing central defender featuring regularly in Serie A with Lazio",
+    "positions": {
+     "Centre-Back": 0.966,
+     "Left-Back": 0.034
+    },
+    "data_sources": [
+     "forecast",
+     "serper_news",
+     "transfermarkt",
+     "understat"
+    ]
+   },
+   {
+    "player_id": "us:13201",
+    "player_name": "Ra\u00fal",
+    "position": "centre-back",
+    "understat_position": "D S",
+    "age": 23,
+    "team": "Real Madrid",
+    "league": "la_liga",
+    "season": "2025-26",
+    "tactical_fit_score": 21.2,
+    "tactical_fit_coverage": 0.8,
+    "statistical_rating": 56.1,
+    "character_score": 5.0,
+    "financial_viability": 43.7,
+    "injury_risk": 2.0,
+    "overall_score": 44.9,
+    "verdict": "NO-GO",
+    "strengths": [
+     "Balanced statistical profile"
+    ],
+    "weaknesses": [
+     "No major statistical weaknesses"
+    ],
+    "risk_factors": [
+     "Character concerns in news coverage",
+     "Discipline: 2 issue(s)"
+    ],
+    "similar_players": [
+     "Pietro Comuzzo",
+     "Mat\u00edas Moreno",
+     "Oliver Provstgaard"
+    ],
+    "benchmark_comparison": {},
+    "key_stats": {
+     "minutes_played": 1692.0,
+     "goals": 2.0,
+     "assists": 0.0,
+     "npxG_p90": 0.07,
+     "xA_p90": 0.022,
+     "key_passes_p90": 0.234,
+     "xGChain_p90": 0.369,
+     "xGBuildup_p90": 0.342
+    },
+    "projection": {
+     "pred_npxG": 0.047,
+     "lo_npxG": 0.0,
+     "hi_npxG": 0.138,
+     "pred_xA": 0.034,
+     "lo_xA": 0.0,
+     "hi_xA": 0.108,
+     "pred_key_passes": 0.32,
+     "lo_key_passes": 0.0,
+     "hi_key_passes": 0.78,
+     "pred_xGChain": 0.517,
+     "lo_xGChain": 0.349,
+     "hi_xGChain": 0.685,
+     "pred_xGBuildup": 0.479,
+     "lo_xGBuildup": 0.36,
+     "hi_xGBuildup": 0.599,
+     "expected_minutes": 1760.0
+    },
+    "role_score": 0.41,
+    "value_gap": -0.26,
+    "character_report": {
+     "player_id": "us:13201",
+     "player_name": "Ra\u00fal",
+     "attitude_score": 5.0,
+     "discipline_issues": [
+      "Conflict with coach Alvaro Arbeloa resulting in a major argument",
+      "Absence from Real Madrid's squad due to a conflict with the coaching staff"
+     ],
+     "injury_history": [],
+     "injury_risk_score": 2.0,
+     "total_days_injured": 0,
+     "maturity_assessment": "The player has been involved in notable arguments and conflicts with coaching staff at Real Madrid, raising questions about his professional conduct.",
+     "locker_room_presence": "Negative",
+     "key_concerns": [
+      "Reported major argument with coach Alvaro Arbeloa",
+      "Squad absence stemming from internal conflicts"
+     ],
+     "sources": [
+      "serper_news",
+      "understat"
+     ]
+    },
+    "financial_assessment": {
+     "player_id": "us:13201",
+     "player_name": "Ra\u00fal",
+     "current_market_value_eur": 20.0,
+     "market_value_is_estimate": false,
+     "contract_end_date": "2031-06-30",
+     "years_remaining": 4.5,
+     "agent": "DPO Sports",
+     "estimated_wage_weekly_eur": 60000.0,
+     "value_for_money_score": 43.7,
+     "transfer_feasibility": "Easy"
+    },
+    "executive_summary": "Ra\u00fal presents a marginal tactical fit for the system's centre-back requirements. His primary strength is a balanced statistical profile, underlined by a robust projected xGChain of 0.517 per 90 (range 0.349 to 0.685). The main risk involves character concerns in news coverage alongside discipline issues. The recommendation is a clear no-go.",
+    "why_recommended": "Real Madrid youth product with elite distribution metrics and excellent positional fit",
+    "positions": {
+     "Centre-Back": 0.905,
+     "Right-Back": 0.095
+    },
+    "data_sources": [
+     "forecast",
+     "serper_news",
+     "transfermarkt",
+     "understat"
+    ]
+   },
+   {
+    "player_id": "us:12436",
+    "player_name": "Jacobo Ram\u00f3n",
+    "position": "centre-back",
+    "understat_position": "D S",
+    "age": 21,
+    "team": "Como",
+    "league": "serie_a",
+    "season": "2025-26",
+    "tactical_fit_score": 22.4,
+    "tactical_fit_coverage": 0.8,
+    "statistical_rating": 54.6,
+    "character_score": 5.0,
+    "financial_viability": 42.6,
+    "injury_risk": 2.0,
+    "overall_score": 44.8,
+    "verdict": "NO-GO",
+    "strengths": [
+     "Balanced statistical profile"
+    ],
+    "weaknesses": [
+     "No major statistical weaknesses"
+    ],
+    "risk_factors": [
+     "Character concerns in news coverage",
+     "Discipline: 2 issue(s)"
+    ],
+    "similar_players": [
+     "Giorgio Scalvini",
+     "Tarik Muharemovic",
+     "Ra\u00fal"
+    ],
+    "benchmark_comparison": {},
+    "key_stats": {
+     "minutes_played": 2744.0,
+     "goals": 2.0,
+     "assists": 0.0,
+     "npxG_p90": 0.152,
+     "xA_p90": 0.029,
+     "key_passes_p90": 0.307,
+     "xGChain_p90": 0.311,
+     "xGBuildup_p90": 0.291
+    },
+    "projection": {
+     "pred_npxG": 0.157,
+     "lo_npxG": 0.067,
+     "hi_npxG": 0.246,
+     "pred_xA": 0.03,
+     "lo_xA": 0.0,
+     "hi_xA": 0.103,
+     "pred_key_passes": 0.298,
+     "lo_key_passes": 0.0,
+     "hi_key_passes": 0.75,
+     "pred_xGChain": 0.434,
+     "lo_xGChain": 0.268,
+     "hi_xGChain": 0.599,
+     "pred_xGBuildup": 0.43,
+     "lo_xGBuildup": 0.312,
+     "hi_xGBuildup": 0.548,
+     "expected_minutes": 1908.0
+    },
+    "role_score": 0.31,
+    "value_gap": -0.49,
+    "character_report": {
+     "player_id": "us:12436",
+     "player_name": "Jacobo Ram\u00f3n",
+     "attitude_score": 5.0,
+     "discipline_issues": [
+      "1 red card(s) this season",
+      "11 yellow cards this season"
+     ],
+     "injury_history": [],
+     "injury_risk_score": 2.0,
+     "total_days_injured": 0,
+     "maturity_assessment": "The provided articles contain no specific information regarding the professional maturity of Jacobo Ram\u00f3n.",
+     "locker_room_presence": "Unknown",
+     "key_concerns": [],
+     "sources": [
+      "serper_news",
+      "understat"
+     ]
+    },
+    "financial_assessment": {
+     "player_id": "us:12436",
+     "player_name": "Jacobo Ram\u00f3n",
+     "current_market_value_eur": 30.0,
+     "market_value_is_estimate": false,
+     "contract_end_date": "2030-06-30",
+     "years_remaining": 3.5,
+     "agent": "Best of You",
+     "estimated_wage_weekly_eur": 60000.0,
+     "value_for_money_score": 42.6,
+     "transfer_feasibility": "Moderate"
+    },
+    "executive_summary": "Jacobo Ram\u00f3n registers a low tactical fit for the centre-back role. His number one strength is a balanced statistical profile, backed by a projected npxG of 0.157 per 90 (range 0.067 to 0.246). The primary risks are character concerns in news coverage and multiple discipline issues. The recommendation is a no-go.",
+    "why_recommended": "Elite ball-playing central defender from Como/Serie A, high role score of 0.58 and high upside under \u20ac40M",
+    "positions": {
+     "Centre-Back": 1.0
+    },
+    "data_sources": [
+     "forecast",
+     "serper_news",
+     "transfermarkt",
+     "understat"
+    ]
+   },
+   {
+    "player_id": "us:13879",
+    "player_name": "Tarik Muharemovic",
+    "position": "centre-back",
+    "understat_position": "D",
+    "age": 23,
+    "team": "Sassuolo",
+    "league": "serie_a",
+    "season": "2025-26",
+    "tactical_fit_score": 12.6,
+    "tactical_fit_coverage": 0.8,
+    "statistical_rating": 51.2,
+    "character_score": 7.5,
+    "financial_viability": 29.4,
+    "injury_risk": 2.0,
+    "overall_score": 44.0,
+    "verdict": "NO-GO",
+    "strengths": [
+     "Balanced statistical profile"
+    ],
+    "weaknesses": [
+     "No major statistical weaknesses"
+    ],
+    "risk_factors": [
+     "No major risk factors identified"
+    ],
+    "similar_players": [
+     "Giorgio Scalvini",
+     "Jacobo Ram\u00f3n",
+     "Ra\u00fal"
+    ],
+    "benchmark_comparison": {},
+    "key_stats": {
+     "minutes_played": 2837.0,
+     "goals": 2.0,
+     "assists": 2.0,
+     "npxG_p90": 0.076,
+     "xA_p90": 0.025,
+     "key_passes_p90": 0.162,
+     "xGChain_p90": 0.169,
+     "xGBuildup_p90": 0.166
+    },
+    "projection": {
+     "pred_npxG": 0.092,
+     "lo_npxG": 0.001,
+     "hi_npxG": 0.183,
+     "pred_xA": 0.031,
+     "lo_xA": 0.0,
+     "hi_xA": 0.105,
+     "pred_key_passes": 0.197,
+     "lo_key_passes": 0.0,
+     "hi_key_passes": 0.654,
+     "pred_xGChain": 0.275,
+     "lo_xGChain": 0.108,
+     "hi_xGChain": 0.443,
+     "pred_xGBuildup": 0.304,
+     "lo_xGBuildup": 0.185,
+     "hi_xGBuildup": 0.423,
+     "expected_minutes": 1807.0
+    },
+    "role_score": 0.08,
+    "value_gap": -0.33,
+    "character_report": {
+     "player_id": "us:13879",
+     "player_name": "Tarik Muharemovic",
+     "attitude_score": 7.5,
+     "discipline_issues": [],
+     "injury_history": [],
+     "injury_risk_score": 2.0,
+     "total_days_injured": 0,
+     "maturity_assessment": "The provided articles contain no information regarding the player's professional maturity.",
+     "locker_room_presence": "Unknown",
+     "key_concerns": [],
+     "sources": [
+      "serper_news",
+      "understat"
+     ]
+    },
+    "financial_assessment": {
+     "player_id": "us:13879",
+     "player_name": "Tarik Muharemovic",
+     "current_market_value_eur": 25.0,
+     "market_value_is_estimate": false,
+     "contract_end_date": "2031-06-30",
+     "years_remaining": 4.5,
+     "agent": "FutureBall",
+     "estimated_wage_weekly_eur": 75000.0,
+     "value_for_money_score": 29.4,
+     "transfer_feasibility": "Moderate"
+    },
+    "executive_summary": "Tarik Muharemovic shows a very low tactical fit for the general centre-back system. His top strength is a balanced statistical profile, though his projected xGChain next season sits at a modest 0.275 per 90 (range 0.108 to 0.443). There are no major risk factors identified. The clear recommendation is a no-go.",
+    "why_recommended": "Strong ball-playing profile in Serie A with Sassuolo, solid role score and budget-friendly value",
+    "positions": {
+     "Centre-Back": 1.0
+    },
+    "data_sources": [
+     "forecast",
+     "serper_news",
+     "transfermarkt",
+     "understat"
+    ]
+   }
+  ],
+  "candidates_verified": 10,
+  "rejected": [],
+  "finder_attempts": 1,
+  "messages": [
+   "Parsed request: centre-back, age <= 23, budget EUR 40M",
+   "Finder attempt 1 (agent): proposed 10 players.",
+   "Verifier: 10 of 10 proposals verified; 10 candidates in pool.",
+   "Background checks done for 10 candidates.",
+   "Financial analysis done for 10 candidates.",
+   "Wrote 10 reports. Top: Luca Marianucci (57.7/100, CAUTION)"
+  ],
+  "errors": [
+   "background_checker: no injury history (Transfermarkt site unavailable); injury risk left at the default 2.0",
+   "understat: bundesliga 2026 unavailable, using the cached 2024-25 season",
+   "understat: ligue_1 2026 unavailable, using the cached 2024-25 season",
+   "understat: la_liga 2026 unavailable, using the cached 2025-26 season",
+   "understat: serie_a 2026 unavailable, using the cached 2025-26 season",
+   "transfermarkt: live site unavailable, using the open dataset (as of 2026-11-21; no injury history)",
+   "understat: premier_league 2026 unavailable, using the cached 2025-26 season"
+  ],
+  "trace": {
+   "total_ms": 109361.9,
+   "node_ms": {
+    "request_parser": 1.8,
+    "player_finder": 22650.2,
+    "verifier": 72158.4,
+    "financial_analyst": 937.7,
+    "background_checker": 11227.9,
+    "report_writer": 3304.3
+   },
+   "node_runs": [
+    "request_parser",
+    "player_finder",
+    "verifier",
+    "financial_analyst",
+    "background_checker",
+    "report_writer"
+   ],
+   "llm_calls": 12,
+   "llm_cache_hits": 8,
+   "llm_retries": 0,
+   "input_tokens": 65586,
+   "output_tokens": 2137,
+   "est_cost_usd": 0.02406,
+   "tool_calls": 7,
+   "source_requests": 35
+  }
+ }
+}

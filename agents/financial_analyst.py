@@ -32,7 +32,7 @@ async def analyze_finances(state: Dict) -> Dict:
 
 
 async def assess(cand: Dict, budget: Optional[float]) -> FinancialAssessment:
-    market = await get_context().market_profile(cand["name"]) or {}
+    market = await get_context().market_profile(cand["name"], cand.get("team")) or {}
     a = FinancialAssessment(player_id=cand["player_id"], player_name=cand["name"])
     age = cand.get("age") or 25
 
