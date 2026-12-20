@@ -105,10 +105,12 @@ async def check(p: ProposedCandidate, c: SearchConstraints) -> Tuple[Optional[Ca
         age, age_source = p.claimed_age, "llm_claim"
     if age is None:
         age_source = "unknown"
-    if c.max_age and age is None:
-        return None, f"age unknown, so the ≤ {c.max_age} limit can't be checked"
+    if (c.max_age or c.min_age) and age is None:
+        return None, "age unknown, so the age limit can't be checked"
     if c.max_age and age is not None and age > c.max_age:
         return None, f"age {age} > {c.max_age}"
+    if c.min_age and age is not None and age < c.min_age:
+        return None, f"age {age} < {c.min_age}"
 
     club = market.get("current_club") or (stats["team"] if "," not in stats["team"] else "")
     if c.target_team and club and same_club(club, c.target_team):

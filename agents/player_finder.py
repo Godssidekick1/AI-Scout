@@ -80,6 +80,7 @@ class NameArgs(BaseModel):
 
 class RoleSearchArgs(BaseModel):
     role: RoleKey
+    min_age: Optional[int] = Field(default=None, description="Minimum age in years, when the brief sets one.")
     max_age: Optional[int] = None
     max_value_m: Optional[float] = Field(default=None, description="Maximum market value, EUR millions.")
     leagues: List[LeagueKey] = Field(default_factory=list)
@@ -113,6 +114,14 @@ def _finite(x):
         except (TypeError, ValueError):
             return x
     return x
+
+
+def at_least(df, min_age: Optional[int], limit: int):
+    """Keep players aged min_age or more (the model's search has only a maximum age); unknown ages go."""
+    if df is None or df.empty or not min_age:
+        return df
+    age = df["age_now"] if "age_now" in df else df["age"]
+    return df[age.notna() & (age >= min_age)].head(limit)
 
 
 def tool_json(obj) -> str:
@@ -161,11 +170,13 @@ def build_tools(service=None, target_team: Optional[str] = None) -> List[Structu
     async def submit_candidates(candidates: List[ProposedCandidate]) -> str:
         return "submitted"
 
-    async def find_role_candidates(role: str, max_age: Optional[int] = None, max_value_m: Optional[float] = None,
-                                   leagues: Optional[List[str]] = None, limit: int = 12) -> str:
-        df = await asyncio.to_thread(service.candidates, role, limit, target_team, max_age,
+    async def find_role_candidates(role: str, min_age: Optional[int] = None, max_age: Optional[int] = None,
+                                   max_value_m: Optional[float] = None, leagues: Optional[List[str]] = None,
+                                   limit: int = 12) -> str:
+        df = await asyncio.to_thread(service.candidates, role, limit * 4 if min_age else limit, target_team, max_age,
                                      max_value_m * 1e6 if max_value_m else None, settings.MIN_MINUTES_FLOOR,
                                      leagues or None, age_on=date.today())
+        df = at_least(df, min_age, limit)
         if df is None or df.empty:
             return "No players match. Loosen the filters."
         return tool_json([_forecast_row(r) for _, r in df.iterrows()])
@@ -303,9 +314,11 @@ async def baseline_search(c: SearchConstraints, exclude: set) -> List[ProposedCa
     ctx = get_context()
     service = await ctx.forecast()
     if service is not None and c.role:
-        df = await asyncio.to_thread(service.candidates, c.role, settings.MAX_CANDIDATES * 2, c.target_team, c.max_age,
+        n = settings.MAX_CANDIDATES * 2
+        df = await asyncio.to_thread(service.candidates, c.role, n * 4 if c.min_age else n, c.target_team, c.max_age,
                                      c.budget_max_m * 1e6 if c.budget_max_m else None, c.min_minutes,
                                      c.target_leagues or None, exclude, age_on=date.today())
+        df = at_least(df, c.min_age, n)
         if df is not None and not df.empty:
             return [ProposedCandidate(name=r["name"], team=r["team"],
                                       reason=f"Projected role score {r['role_score']:+.2f} for {c.role} (model)")

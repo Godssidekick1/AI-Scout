@@ -74,6 +74,10 @@ class Settings(BaseSettings):
     HTTP_REFUSED_PAUSE_S: float = 600.0   # after a 401/403, skip that host this long (0 = never)
 
     # === Cache ===
+    # Budgets written in pounds or dollars are converted to euros (market values are in euros).
+    # Fixed approximations, not live rates; override in .env.
+    GBP_TO_EUR: float = 1.17
+    USD_TO_EUR: float = 0.92
     CACHE_DIR: str = ".cache"
     CACHE_TTL_HOURS: int = 24
 

@@ -4,6 +4,8 @@ export const ICON = {
   send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>',
   sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
   moon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>',
+  motion: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h3l3-7 4 14 3-7h5"/></svg>',
+  still: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h18"/></svg>',
   chev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>',
   star: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>',
   starOn: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>',
@@ -50,10 +52,17 @@ export function header(active) {
       `<a href="${h}"${h === active ? ' aria-current="page"' : ""}>${l}</a>`).join("")}</nav>
     <div class="top-right">
       <span class="status" id="status" title="Checking the server"><span class="dot"></span><span>Connecting</span></span>
+      <button class="icon-btn" id="motion-btn" type="button"></button>
       <button class="icon-btn" id="theme-btn" type="button"></button>
     </div>`;
   document.body.prepend(el);
   document.getElementById("theme-btn").addEventListener("click", () => applyTheme(theme() === "dark" ? "light" : "dark"));
+  const mb = document.getElementById("motion-btn");
+  mb.innerHTML = motionOn ? ICON.motion : ICON.still;
+  mb.title = motionOn ? "Animations on. Click to reduce them" : "Animations reduced (your system setting). Click to turn them on";
+  mb.setAttribute("aria-label", mb.title);
+  mb.setAttribute("aria-pressed", String(motionOn));
+  mb.addEventListener("click", () => { localStorage.setItem("scout.motion", motionOn ? "off" : "on"); location.reload(); });
   applyTheme(theme());
   addEventListener("scroll", () => el.classList.toggle("scrolled", scrollY > 4), { passive: true });
   health().then(h => {
@@ -187,10 +196,13 @@ export const slug = s => String(s || "scout").toLowerCase().replace(/[^a-z0-9]+/
 
 // ── small helpers ─────────────────────────────────────────────
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
-// Honour the OS setting; localStorage "scout.motion" = "on" forces motion anyway (for demos and testing).
-const forceMotion = localStorage.getItem("scout.motion") === "on";
-if (forceMotion) document.documentElement.classList.add("force-motion");
-export const reducedMotion = () => !forceMotion && matchMedia("(prefers-reduced-motion: reduce)").matches;
+// Animations follow the system "reduce motion" setting unless the visitor picks with the header
+// button (localStorage "scout.motion" = "on" | "off"). Even when reduced, progress indicators
+// (spinner, flowing graph edges, the pulse on the running step) keep moving: see style.css.
+const motionPref = localStorage.getItem("scout.motion");
+const motionOn = motionPref === "on" || (motionPref !== "off" && !matchMedia("(prefers-reduced-motion: reduce)").matches);
+document.documentElement.classList.toggle("reduce-motion", !motionOn);
+export const reducedMotion = () => !motionOn;
 export function footer() {
   const f = document.createElement("footer");
   f.className = "foot";

@@ -335,3 +335,16 @@ def test_tool_results_are_strict_json_without_nan():
     row = json.loads(out)[0]
     assert row["value_gap"] is None and row["role_score"] is None and row["nested"]["x"] is None
     assert row["age"] == 21.0 and row["name"] == "NaN Ok"
+
+
+def test_budget_in_pounds_is_converted_in_code_and_min_age_is_read(monkeypatch):
+    # Live brief: "under 150M pounds, over 28 years of age" showed as ≤ €180M and lost the minimum age.
+    from agents.request_parser import fallback_parse, to_euros
+    from models.llm_schemas import SearchConstraints
+    monkeypatch.setattr(settings, "GBP_TO_EUR", 1.17)
+    c = to_euros(SearchConstraints(position="centre-back", budget_max_m=150, budget_currency="GBP", min_age=29))
+    assert c.budget_max_m == 175.5 and c.budget_stated == "£150M" and c.budget_currency == "EUR"
+    assert to_euros(SearchConstraints(position="winger", budget_max_m=60)).budget_stated is None
+    f = to_euros(fallback_parse("an established centre-back for Chelsea, under £150M, over 28 years of age"))
+    assert f.min_age == 29 and f.max_age is None and f.budget_stated == "£150M"
+    assert fallback_parse("striker, 30 or older, budget 20m").min_age == 30

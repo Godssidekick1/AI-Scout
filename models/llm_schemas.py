@@ -23,7 +23,13 @@ class SearchConstraints(BaseModel):
 
     position: str = Field(description="Playing role wanted, e.g. 'inverted winger', 'box-to-box midfielder', 'right-back'.")
     tactical_system: Optional[str] = Field(default=None, description="Coach or system named, e.g. 'Arne Slot 4-3-3', 'Guardiola possession'. Null if none.")
-    budget_max_m: Optional[float] = Field(default=None, description="Maximum transfer fee in millions of euros. Null if not stated.")
+    budget_max_m: Optional[float] = Field(default=None, description="Maximum transfer fee in millions, exactly as the "
+                                          "user wrote it, in budget_currency; do not convert. Null if not stated.")
+    budget_currency: Literal["EUR", "GBP", "USD"] = Field(default="EUR", description="Currency the budget was written "
+                                                          "in: euros/€ EUR, pounds/£ GBP, dollars/$ USD.")
+    budget_stated: Optional[str] = Field(default=None, description="Leave null (filled in by code).")
+    min_age: Optional[int] = Field(default=None, description="Minimum age in years ('over 28' means 29, '28 or older' "
+                                   "means 28). Null if not stated.")
     max_age: Optional[int] = Field(default=None, description="Maximum age in years ('under 25' means 24). Null if not stated.")
     benchmark_player: Optional[str] = Field(default=None, description="A reference player the user compares to ('like Salah'). Null if none.")
     key_attributes: List[str] = Field(default_factory=list, description="Qualities the user emphasises, e.g. 'pressing', 'pace'.")

@@ -43,6 +43,7 @@ logger = logging.getLogger(__name__)
 WEB = ROOT / "web"
 DEMO = WEB / "demo"
 MAX_QUERY = 600
+KEEPALIVE = 15.0      # seconds between keep-alive comments on a quiet stream
 
 app = FastAPI(title="AI Scout", docs_url="/api/docs", redoc_url=None)
 _run_lock = asyncio.Lock()
@@ -128,12 +129,28 @@ async def scout(req: ScoutRequest, request: Request):
         from agents.scout_workflow import astream_scout
         async with _run_lock:
             yield sse({"type": "start", "query": req.query})
+            events = astream_scout(req.query).__aiter__()
+            pending = asyncio.ensure_future(events.__anext__())
             try:
-                async for event in astream_scout(req.query):
+                while True:
+                    # Cloudflare drops a stream that sends nothing for ~100 s (the verifier can be quiet that
+                    # long), so send an SSE comment every KEEPALIVE seconds; the page ignores it.
+                    done, _ = await asyncio.wait({pending}, timeout=KEEPALIVE)
+                    if not done:
+                        yield ": keep-alive\n\n"
+                        continue
+                    try:
+                        event = pending.result()
+                    except StopAsyncIteration:
+                        break
                     yield sse(event)
+                    pending = asyncio.ensure_future(events.__anext__())
             except Exception as e:  # noqa: BLE001 - tell the page instead of dropping the connection
                 logger.exception("scout run failed")
                 yield sse({"type": "error", "message": f"The run failed: {type(e).__name__}: {e}"})
+            finally:
+                if not pending.done():
+                    pending.cancel()
 
     return StreamingResponse(stream(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

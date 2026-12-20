@@ -76,3 +76,23 @@ def test_run_quota_limits_each_visitor_and_the_day():
     assert "Today's" in q.refuse("c", t + 4)               # day cap of 3 reached
     assert q.refuse("a", t + 86_400) == ""                 # next day, an hour later: allowed again
     assert RunQuota(0, 0).refuse("a", t) == ""             # 0 = no cap
+
+
+def test_quiet_stream_sends_keepalives(monkeypatch):
+    # Cloudflare cut a live run that went ~2 minutes without an event (the verifier is quiet while it checks).
+    import asyncio as aio
+    from fastapi.testclient import TestClient
+    import api.server as server
+    import agents.scout_workflow as wf
+
+    async def slow(query):
+        await aio.sleep(0.35)
+        yield {"type": "result", "result": {"reports": []}}
+
+    monkeypatch.setattr(wf, "astream_scout", slow)
+    monkeypatch.setattr(server, "KEEPALIVE", 0.1)
+    monkeypatch.setattr(server, "quota", server.RunQuota(0, 0))
+    with TestClient(server.app) as client:
+        body = client.post("/api/scout", json={"query": "a quick winger"}).text
+    assert body.count(": keep-alive") >= 2
+    assert body.index("event: start") < body.index(": keep-alive") < body.index("event: result")

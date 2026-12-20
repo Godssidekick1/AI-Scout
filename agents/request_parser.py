@@ -22,7 +22,8 @@ logger = logging.getLogger(__name__)
 PARSER_SYSTEM_PROMPT = """You are the lead scout at a Premier League club.
 Turn the user's scouting request into search constraints.
 Only fill a field when the request states or clearly implies it; otherwise leave it null or empty.
-"under 25" means max_age 24. Budgets are in millions of euros.
+"under 25" means max_age 24; "over 28" means min_age 29.
+Give the budget as the user wrote it, in millions, with its currency (do not convert pounds or dollars).
 Supported leagues: premier_league, la_liga, bundesliga, serie_a, ligue_1.
 Pick the role profile closest to what the request describes; set target_team only if a buying club is named."""
 
@@ -47,7 +48,9 @@ async def parse_request(state: Dict) -> Dict:
     else:
         constraints = fallback_parse(request)
 
-    c = constraints
+    c = to_euros(constraints)
+    if c.min_age and c.max_age and c.min_age > c.max_age:
+        c.min_age, c.max_age = c.max_age, c.min_age
     if c.min_minutes < settings.MIN_MINUTES_FLOOR:
         # Gemini fills an unstated minimum with 0, which let 97-minute cameos top the shortlist
         c.min_minutes = settings.MIN_MINUTES_FLOOR
@@ -56,12 +59,29 @@ async def parse_request(state: Dict) -> Dict:
     summary = f"Parsed request: {c.position}"
     if c.tactical_system:
         summary += f" for {c.tactical_system}"
+    if c.min_age:
+        summary += f", age >= {c.min_age}"
     if c.max_age:
         summary += f", age <= {c.max_age}"
     if c.budget_max_m:
-        summary += f", budget EUR {c.budget_max_m:g}M"
+        summary += f", budget EUR {c.budget_max_m:g}M" + (f" ({c.budget_stated})" if c.budget_stated else "")
 
     return {"constraints": c.model_dump(), "messages": [summary], "errors": errors}
+
+
+_SYMBOL = {"GBP": "£", "USD": "$", "EUR": "€"}
+
+
+def to_euros(c: SearchConstraints) -> SearchConstraints:
+    """Convert a budget written in pounds or dollars to euros in code, at the fixed rates in config,
+    so the result doesn't depend on how the model reads '£150M'. Keeps what the user wrote for display."""
+    c.budget_stated = None
+    if c.budget_max_m and c.budget_currency != "EUR":
+        rate = settings.GBP_TO_EUR if c.budget_currency == "GBP" else settings.USD_TO_EUR
+        c.budget_stated = f"{_SYMBOL[c.budget_currency]}{c.budget_max_m:g}M"
+        c.budget_max_m = round(c.budget_max_m * rate, 1)
+        c.budget_currency = "EUR"
+    return c
 
 
 _POSITIONS = [  # longest phrases first so "inverted winger" beats "winger"
@@ -88,10 +108,15 @@ def fallback_parse(request: str) -> SearchConstraints:
     position = next((pos for kw, pos in _POSITIONS if re.search(rf"(?<![a-z]){re.escape(kw)}", req)), "winger")
 
     budget = None
-    m = re.search(r"(?:budget|max|up to|€|eur)\s*€?\s*(\d+(?:\.\d+)?)\s*(m|million|mn)\b", req) \
+    m = re.search(r"(?:budget|max|up to|under|€|£|\$|eur)\s*[€£$]?\s*(\d+(?:\.\d+)?)\s*(m|million|mn)\b", req) \
         or re.search(r"\b(\d+(?:\.\d+)?)\s*(m|million|mn)\b", req)
+    currency = "EUR"
     if m:
         budget = float(m.group(1))
+        if "£" in req or "pound" in req or "gbp" in req:
+            currency = "GBP"
+        elif "$" in req or "dollar" in req or "usd" in req:
+            currency = "USD"
 
     max_age = None
     m = re.search(r"under\s+(\d{2})", req)
@@ -101,6 +126,15 @@ def fallback_parse(request: str) -> SearchConstraints:
         m = re.search(r"(?:max(?:imum)? age|aged? up to|at most)\s+(\d{2})", req)
         if m:
             max_age = int(m.group(1))
+
+    min_age = None
+    m = re.search(r"(?:over|older than|above)\s+(\d{2})(?!\s*(?:m|million|mn)\b)", req)
+    if m:
+        min_age = int(m.group(1)) + 1
+    else:
+        m = re.search(r"(?:at least|aged? at least|minimum age)\s+(\d{2})|(\d{2})\s*(?:\+|or older|and over)", req)
+        if m:
+            min_age = int(m.group(1) or m.group(2))
 
     system = None
     if "slot" in req or "4-3-3" in req:
@@ -114,5 +148,5 @@ def fallback_parse(request: str) -> SearchConstraints:
 
     leagues = [key for name, key in _LEAGUES.items() if name in req]
 
-    return SearchConstraints(position=position, tactical_system=system, budget_max_m=budget,
-                             max_age=max_age, target_leagues=sorted(set(leagues)))
+    return SearchConstraints(position=position, tactical_system=system, budget_max_m=budget, budget_currency=currency,
+                             min_age=min_age, max_age=max_age, target_leagues=sorted(set(leagues)))

@@ -343,9 +343,10 @@ footer.foot { position: relative; z-index: 1; text-align: center; padding: 30px 
 @keyframes pop { from { transform: scale(0); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 .graph .node .pulse { transform-box: fill-box; transform-origin: center; }
 
-@media (prefers-reduced-motion: reduce) {
-  html:not(.force-motion) *, html:not(.force-motion) *::before, html:not(.force-motion) *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
-}
+/* Reduced motion (system setting or the header button): decorative motion stops, but anything that
+   shows work in progress keeps moving, so a running search never looks frozen. */
+html.reduce-motion *:not(.spin, .live, .pulse, .caret),
+html.reduce-motion *::before, html.reduce-motion *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
 
 @media (max-width: 760px) {
   .nav { display: none; }

@@ -135,7 +135,7 @@ const STEP_TITLE = {
 
 const TOOL_TEXT = {
   find_role_candidates: a => `Asked the forecast model for ${String(a.role || "role").replace(/_/g, " ")}s` +
-    `${a.max_age ? `, ≤ ${a.max_age}` : ""}${a.max_value_m ? `, ≤ €${a.max_value_m}M` : ""}` +
+    `${a.min_age ? `, ≥ ${a.min_age}` : ""}${a.max_age ? `, ≤ ${a.max_age}` : ""}${a.max_value_m ? `, ≤ €${a.max_value_m}M` : ""}` +
     `${a.leagues?.length && a.leagues.length < 5 ? ` in ${a.leagues.map(league).join(", ")}` : ""}`,
   search_league_players: a => `Searched ${league(a.league)} ${a.position || "players"}${a.sort_by ? ` by ${a.sort_by.replace(/_p90$/, "/90")}` : ""}`,
   get_player_stats: a => `Pulled ${a.name || "a player"}'s stats`,
@@ -249,7 +249,17 @@ async function runQuery(q) {
     return;
   }
   clearInterval(tick);
-  if (!result) return;
+  if (!result) {
+    // The stream ended without a result: the connection dropped (network, or the server stopped).
+    field.energy(0.12);
+    trace.classList.add("done");
+    graph.finish();
+    title.textContent = "Connection lost";
+    const reply = msg.querySelector(".reply");
+    reply.hidden = false;
+    reply.textContent = "The connection to the search server dropped before the search finished. Try the brief again.";
+    return;
+  }
 
   const secs = demo ? (demo.result?.trace?.total_ms || 0) / 1000 : (performance.now() - t0) / 1000;
   clock.textContent = fmtTime(secs);
@@ -274,7 +284,8 @@ function nodeLine(e, line) {
   if (e.node === "request_parser" && d.constraints) {
     const c = d.constraints;
     const bits = [c.position, c.tactical_system && `for ${c.tactical_system}`, c.target_team && !String(c.tactical_system || "").includes(c.target_team) && `at ${c.target_team}`,
-      c.max_age && `≤ ${c.max_age}`, c.budget_max_m && `≤ €${c.budget_max_m}M`].filter(Boolean);
+      c.min_age && `aged ${c.min_age}+`, c.max_age && `≤ ${c.max_age}`,
+      c.budget_max_m && (c.budget_stated ? `≤ ${c.budget_stated} (≈ €${c.budget_max_m}M)` : `≤ €${c.budget_max_m}M`)].filter(Boolean);
     line(`Brief: ${esc(bits.join(", "))}`);
   } else if (e.node === "verifier") {
     line(`${(d.verified || []).length} confirmed, ${(d.rejected || []).length} rejected`);
