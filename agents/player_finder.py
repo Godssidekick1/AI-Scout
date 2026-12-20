@@ -18,6 +18,7 @@ top players by Understat output in the requested role.
 
 import asyncio
 import json
+import math
 import logging
 from datetime import date
 from typing import Dict, List, Literal, Optional
@@ -99,6 +100,26 @@ def _compact(p: Dict) -> Dict:
     return {k: p.get(k) for k in _COMPACT_FIELDS}
 
 
+def _finite(x):
+    """Replace NaN and infinity (pandas gaps) with None, all the way down. json.dumps would write
+    them as NaN, which is not JSON: Gemini rejects the whole request and the agent loop fails."""
+    if isinstance(x, dict):
+        return {k: _finite(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [_finite(v) for v in x]
+    if isinstance(x, float) or type(x).__name__.startswith("float"):
+        try:
+            return float(x) if math.isfinite(float(x)) else None
+        except (TypeError, ValueError):
+            return x
+    return x
+
+
+def tool_json(obj) -> str:
+    """JSON for a tool result: strictly valid (no NaN), numpy values made plain."""
+    return json.dumps(_finite(obj), default=str, allow_nan=False)
+
+
 PROJECTION_FIELDS = ("npxG", "xA", "key_passes", "xGChain", "xGBuildup")
 
 
@@ -125,17 +146,17 @@ def build_tools(service=None, target_team: Optional[str] = None) -> List[Structu
     async def search_league_players(league: str, position: str, sort_by: str = "xGChain_p90",
                                     min_minutes: int = 600, limit: int = 12) -> str:
         rows = await ctx.search(league, position, min_minutes, sort_by, limit)
-        return json.dumps([_compact(r) for r in rows]) if rows else f"No data for {league}."
+        return tool_json([_compact(r) for r in rows]) if rows else f"No data for {league}."
 
     async def get_player_stats(name: str, team: Optional[str] = None) -> str:
         p = await ctx.find_player(name, team)
-        return json.dumps({**_compact(p), "league": p["league"]}) if p else f"'{name}' not found in top-5 league data."
+        return tool_json({**_compact(p), "league": p["league"]}) if p else f"'{name}' not found in top-5 league data."
 
     async def get_market_profile(name: str, team: Optional[str] = None) -> str:
         m = await ctx.market_profile(name, team)
         if not m:
             return f"No market profile found for '{name}'."
-        return json.dumps({k: m.get(k) for k in ("name", "age", "market_value_eur", "contract_end_date")})
+        return tool_json({k: m.get(k) for k in ("name", "age", "market_value_eur", "contract_end_date")})
 
     async def submit_candidates(candidates: List[ProposedCandidate]) -> str:
         return "submitted"
@@ -147,14 +168,14 @@ def build_tools(service=None, target_team: Optional[str] = None) -> List[Structu
                                      leagues or None, age_on=date.today())
         if df is None or df.empty:
             return "No players match. Loosen the filters."
-        return json.dumps([_forecast_row(r) for _, r in df.iterrows()], default=str)
+        return tool_json([_forecast_row(r) for _, r in df.iterrows()])
 
     async def project_player(name: str, team: Optional[str] = None, to_team: Optional[str] = None) -> str:
         row = service.find(name, team)
         if row is None:
             return f"'{name}' is not in the model's data."
         df = await asyncio.to_thread(service.project, row.to_frame().T, to_team or target_team)
-        return json.dumps(_forecast_row(df.iloc[0]), default=str)
+        return tool_json(_forecast_row(df.iloc[0]))
 
     forecast_tools = [] if service is None else [
         StructuredTool.from_function(coroutine=find_role_candidates, name="find_role_candidates",

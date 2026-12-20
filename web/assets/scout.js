@@ -81,7 +81,14 @@ async function submit() {
 
 // ── event sources: the live server, or a recorded run ─────────
 async function* liveEvents(q) {
-  const r = await fetch("api/scout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query: q }) });
+  const offline = () => Object.assign(new Error(
+    "The search server just went offline. It runs on the owner's computer, so it isn't always on. "
+    + "Send a brief again to see a recorded demo run, or come back later for a live search."), { offline: true });
+  let r;
+  try {
+    r = await fetch("api/scout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query: q }) });
+  } catch { throw offline(); }
+  if (r.status === 502 || r.status === 503 || r.status === 530) throw offline();
   if (!r.ok) {
     let msg = `The server said ${r.status}.`;
     try { msg = (await r.json()).detail || msg; } catch { /* not JSON */ }
@@ -231,7 +238,11 @@ async function runQuery(q) {
     field.energy(0.12);
     trace.classList.add("done");
     graph.finish();
-    title.textContent = "Stopped";
+    title.textContent = err.offline ? "Server offline" : "Stopped";
+    if (err.offline) {
+      live = false;
+      hint.textContent = "Demo: the search server is offline, so a brief replays one of three recorded runs.";
+    }
     const reply = msg.querySelector(".reply");
     reply.hidden = false;
     reply.textContent = err.message || "Something went wrong.";

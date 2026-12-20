@@ -5,7 +5,7 @@ Deterministic checks on every name the finder proposed. A player only becomes a
 candidate if they resolve to a real Understat record and pass the constraints:
 
     exists in top-5 league data -> enough minutes -> right role -> right league
-    -> age <= max (Transfermarkt age, else the agent's claim) -> not already at the target club
+    -> age <= max (Transfermarkt age, else the agent's claim; unknown fails an age limit) -> not already at the target club
     -> value <= budget
 
 Everything rejected is recorded with a reason. If fewer than MIN_VERIFIED_CANDIDATES
@@ -105,6 +105,8 @@ async def check(p: ProposedCandidate, c: SearchConstraints) -> Tuple[Optional[Ca
         age, age_source = p.claimed_age, "llm_claim"
     if age is None:
         age_source = "unknown"
+    if c.max_age and age is None:
+        return None, f"age unknown, so the ≤ {c.max_age} limit can't be checked"
     if c.max_age and age is not None and age > c.max_age:
         return None, f"age {age} > {c.max_age}"
 

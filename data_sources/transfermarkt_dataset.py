@@ -44,8 +44,9 @@ def age_on(dob: str, today: Optional[date] = None) -> Optional[int]:
 
 
 class DatasetProfiles:
-    def __init__(self, rows: List[Dict], as_of: str = ""):
-        self.rows = rows
+    def __init__(self, rows: List[Dict], as_of: str = "", others: Optional[List[Dict]] = None):
+        self.rows = rows                  # registered at a big-five club: searched first
+        self.others = others or []        # active elsewhere (loanees such as Cancelo, owned by Al-Hilal)
         self.as_of = as_of
 
     @classmethod
@@ -56,11 +57,12 @@ class DatasetProfiles:
             return None
         import pandas as pd
         df = pd.read_csv(path, usecols=COLUMNS, low_memory=False)
-        df = df[df["current_club_domestic_competition_id"].isin(BIG_FIVE)]
-        newest = pd.to_numeric(df["last_season"], errors="coerce").max()
+        big = df["current_club_domestic_competition_id"].isin(BIG_FIVE)
+        newest = pd.to_numeric(df.loc[big, "last_season"], errors="coerce").max()
         df = df[pd.to_numeric(df["last_season"], errors="coerce") >= newest - 1]     # still active
+        big = df["current_club_domestic_competition_id"].isin(BIG_FIVE)
         as_of = datetime.fromtimestamp(path.stat().st_mtime).strftime("%Y-%m-%d")
-        return cls(df.to_dict("records"), as_of)
+        return cls(df[big].to_dict("records"), as_of, others=df[~big].to_dict("records"))
 
     def lookup(self, name: str, team: Optional[str] = None, min_score: int = 85,
                today: Optional[date] = None) -> Optional[Dict]:
@@ -82,6 +84,17 @@ class DatasetProfiles:
             # "Pape Sarr" is "Pape Matar Sarr", "Beraldo" is "Lucas Beraldo": accept a name that is
             # contained in the other only when the club matches too.
             best = short
+        if best is None and self.others:
+            # A player on loan in the big five can be registered elsewhere (Cancelo: Al-Hilal, playing
+            # for Barcelona). Accept those only on a near-exact name, to avoid namesakes.
+            for r in self.others:
+                score = fuzz.token_sort_ratio(name.lower(), str(r["name"]).lower())
+                if score >= 95 and score > best_score:
+                    best, best_score = r, score
+                    if score == 100:
+                        break
+            if best is not None and best_score < 95:
+                best = None
         if best is None:
             return None
         value = best.get("market_value_in_eur")

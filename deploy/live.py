@@ -55,7 +55,7 @@ def set_backend(url: str) -> bool:
         print("npx not found (install Node.js); set BACKEND_URL in the Cloudflare dashboard instead.")
         return False
     r = subprocess.run([npx, "--yes", "wrangler@4", "secret", "put", "BACKEND_URL", "--name", WORKER],
-                       input=url, text=True, capture_output=True, cwd=ROOT)
+                       input=url, text=True, encoding="utf-8", errors="replace", capture_output=True, cwd=ROOT)
     if r.returncode != 0:
         print(r.stdout[-800:], r.stderr[-800:], sep="\n")
         print("Could not update the Worker. Run `npx wrangler login` once, then try again.")
@@ -78,7 +78,8 @@ def main() -> None:
             sys.exit("The server did not start; see the messages above.")
 
         tunnel = subprocess.Popen([find_cloudflared(), "tunnel", "--no-autoupdate", "--url", f"http://localhost:{args.port}"],
-                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=ROOT)
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                  encoding="utf-8", errors="replace", cwd=ROOT)
         procs.append(tunnel)
         print("Opening a Cloudflare tunnel...")
         url = None

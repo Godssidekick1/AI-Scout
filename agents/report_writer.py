@@ -18,6 +18,7 @@ from config import settings
 from core import llm
 from core.context import get_context
 from core.tracing import traced_node
+from agents.player_finder import tool_json
 from data_sources.understat_source import position_family
 from models.llm_schemas import ExecutiveSummaries, SearchConstraints
 from models.scouting_report import CharacterReport, FinancialAssessment, ScoutingReport
@@ -214,8 +215,8 @@ async def summarise(reports: List[ScoutingReport], c: SearchConstraints) -> Dict
     out = await llm.structured(
         ExecutiveSummaries,
         [SystemMessage(content=SUMMARY_SYSTEM_PROMPT),
-         HumanMessage(content=json.dumps({"system": c.tactical_system or "general", "position": c.position,
-                                          "players": facts}, default=str))],
+         HumanMessage(content=tool_json({"system": c.tactical_system or "general", "position": c.position,
+                                         "players": facts}))],
         name="report_writer.summaries",
         temperature=0.3,
     )

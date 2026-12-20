@@ -161,7 +161,10 @@ def test_dataset_lookup(tm_dataset):
     assert hit["contract_end_date"] == "2028-06-30" and hit["agent"] == "Agency X"
     assert hit["source"] == "transfermarkt_dataset" and "injury_history" not in hit
     assert profiles.lookup("Old Retired") is None     # no longer active
-    assert profiles.lookup("Far Away") is None        # outside the big five
+    # Registered outside the big five (a loanee, like Cancelo owned by Al-Hilal): found on an exact
+    # name only, never on a near miss, and big-five players still come first.
+    assert profiles.lookup("Far Away")["name"] == "Far Away"
+    assert profiles.lookup("Far Awayo") is None
 
 
 def test_dataset_lookup_accepts_a_shorter_name_at_the_same_club(tm_dataset):
@@ -289,3 +292,46 @@ def test_verifier_rejects_the_target_clubs_own_player(offline, monkeypatch):
     c = SearchConstraints(position="central midfielder", target_team="Arsenal", budget_max_m=50)
     cand, reason = asyncio.run(verifier.check(ProposedCandidate(name="Mikel Merino", team="Arsenal"), c))
     assert cand is None and reason == "already plays for Arsenal"
+
+
+def test_verifier_rejects_an_unknown_age_when_the_brief_has_an_age_limit(offline, monkeypatch):
+    # Live run: João Cancelo (32) passed "under 23" because no Transfermarkt profile was found.
+    from agents import verifier
+    from core.context import start_context
+    from models.player_data import ProposedCandidate
+    from models.llm_schemas import SearchConstraints
+
+    ctx = start_context()
+
+    async def find_player(name, team=None):
+        return {"player_id": "us:2", "name": name, "team": "Barcelona", "league": "la_liga", "season": "2025-26",
+                "understat_position": "D", "minutes_played": 1500, "games": 20}
+
+    async def no_profile(name, team=None):
+        return None
+
+    async def ea(name):
+        return None
+
+    monkeypatch.setattr(ctx, "find_player", find_player)
+    monkeypatch.setattr(ctx, "market_profile", no_profile)
+    monkeypatch.setattr(ctx, "ea_ratings", ea)
+    limited = SearchConstraints(position="fullback", max_age=22)
+    cand, reason = asyncio.run(verifier.check(ProposedCandidate(name="João Cancelo", team="Barcelona"), limited))
+    assert cand is None and reason.startswith("age unknown")
+    claimed = ProposedCandidate(name="João Cancelo", team="Barcelona", claimed_age=32)
+    cand, reason = asyncio.run(verifier.check(claimed, limited))
+    assert cand is None and reason == "age 32 > 22"
+
+
+def test_tool_results_are_strict_json_without_nan():
+    # A NaN value_gap reached Gemini as `NaN` (not JSON) and the agent loop failed with 400.
+    import json
+    import numpy as np
+    from agents.player_finder import tool_json
+    out = tool_json([{"value_gap": float("nan"), "role_score": np.float64("inf"), "age": np.float64(21.0),
+                      "nested": {"x": np.nan}, "name": "NaN Ok"}])
+    assert "NaN" not in out.replace("NaN Ok", "") and "Infinity" not in out
+    row = json.loads(out)[0]
+    assert row["value_gap"] is None and row["role_score"] is None and row["nested"]["x"] is None
+    assert row["age"] == 21.0 and row["name"] == "NaN Ok"
