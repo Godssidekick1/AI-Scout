@@ -5,8 +5,10 @@ Deterministic checks on every name the finder proposed. A player only becomes a
 candidate if they resolve to a real Understat record and pass the constraints:
 
     exists in top-5 league data -> enough minutes -> right role -> right league
-    -> age <= max (Transfermarkt age, else the agent's claim; unknown fails an age limit) -> not already at the target club
-    -> value <= budget
+    -> age within min/max (Transfermarkt age, else the agent's claim; unknown fails an age limit)
+    -> not already at the target club -> value <= budget
+    -> level (calibre) at or above the brief's floor -> starts at the asked position in 30%+ of recent starts
+    -> "proven" briefs: 1500+ minutes last season
 
 Everything rejected is recorded with a reason. If fewer than MIN_VERIFIED_CANDIDATES
 survive, the graph routes back to the finder (with the rejections as feedback), up

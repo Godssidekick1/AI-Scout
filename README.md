@@ -10,6 +10,8 @@ It parses the brief, lets a Gemini agent search real league data with tools, che
 
 Built with LangGraph, Gemini (structured output + tool calling), a backtested forecast model (numpy/pandas), ChromaDB, Understat, Transfermarkt, ClubElo, FUTWIZ and Serper.
 
+Every file, design decision, bug and fix is explained in [docs/INTERVIEW_GUIDE.md](docs/INTERVIEW_GUIDE.md). Deployment: [DEPLOY.md](DEPLOY.md).
+
 ---
 
 ## How it works
@@ -48,11 +50,13 @@ When the forecast model is built, each verified candidate also gets a projection
 
 ### Scoring
 
-All scores are deterministic and explainable (`analysis/tactical_fit.py`):
+All scores are deterministic and explainable (`agents/report_writer.py`, `analysis/tactical_fit.py`, `analysis/calibre.py`):
 
-- **Tactical fit:** each system (Slot, Guardiola, Arteta, Conte, general) is a weight vector over features we have data for. Each feature is scaled 0-1 against an elite reference value. Missing features are dropped and the weights renormalised, and the report shows the **coverage** (share of the model that had data).
-- **Statistical rating:** the same idea with position-specific weights.
-- **Overall** = 30% tactical fit + 25% stats + 20% character + 15% value for money + 10% fitness.
+- **Tactical fit:** each system (Slot, Guardiola, Arteta, Xabi Alonso, Conte, general) is a weight vector over features we have data for, with the **coverage** shown. Defenders are scored from their ball-playing and stopper role scores instead, blended by what the system asks of them.
+- **Output:** the forecast model's projected role score (0 = an average player in the role -> 50).
+- **Level (calibre):** club strength, age-adjusted market value and minutes, 0-100. A brief's level ("world class", "established", "a regular") is a floor the verifier enforces.
+- **Overall:** the weights depend on how the brief treats price. Quality first ("world class", "money no object"): 25% tactical, 25% output, 30% level, 10% character, 0% value for money, 10% fitness. Balanced and value briefs give value for money 10% and 20%. The budget is always a hard cap.
+- **Fitness:** injury record, less 8 a year past 32 (past 27 on value briefs, for resale).
 - **Verdict:** GO at 70+ with low injury risk, CAUTION at 50+, NO-GO below that or when over budget.
 
 ### State
