@@ -266,7 +266,7 @@ async function runQuery(q) {
   graph.finish();
   trace.classList.add("done");
   const reps = result.reports || [];
-  const toolCount = result.trace?.tool_calls ?? tools;
+  const toolCount = Math.max(result.trace?.tool_calls || 0, tools);   // the trace can miss calls the stream showed
   title.textContent = `Worked for ${fmtTime(secs)} · ${toolCount} tool call${toolCount === 1 ? "" : "s"} · ${result.candidates_verified} confirmed`;
   field.energy(0.12);
   field.burst();
@@ -299,7 +299,10 @@ function nodeLine(e, line) {
   for (const err of e.errors || []) line(esc(err.replace(/^[a-z_]+: /, "")), "faint");
 }
 
-const fmtTime = s => (s < 60 ? `${Math.round(s)}s` : `${Math.floor(s / 60)}m ${String(Math.round(s % 60)).padStart(2, "0")}s`);
+const fmtTime = s => {
+  const t = Math.round(s);          // round first, or 299.6 s shows as "4m 60s"
+  return t < 60 ? `${t}s` : `${Math.floor(t / 60)}m ${String(t % 60).padStart(2, "0")}s`;
+};
 
 // ── the answer: reply, freshness note, cards, detail ─────────
 async function renderAnswer(msg, run, { animate = false, proposed = 0 } = {}) {
