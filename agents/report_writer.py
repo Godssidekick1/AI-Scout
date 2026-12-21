@@ -15,6 +15,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 
 from analysis.player_comparison import PlayerComparisonEngine, cosine_similarity
 from analysis.club_style import club_style
+from analysis.form import form_of
 from analysis.tactical_fit import statistical_rating, system_key, tactical_fit, weighted_score
 from config import settings
 from core import llm
@@ -32,11 +33,13 @@ logger = logging.getLogger(__name__)
 # player with GBP 150M must not rank a EUR 0.6M 35-year-old first because he is cheap. "level" is the
 # calibre score (club strength, age-adjusted value, minutes).
 WEIGHT_SETS = {
-    "value":         {"tactical": 0.25, "statistical": 0.25, "level": 0.05, "character": 0.15, "financial": 0.20, "fitness": 0.10},
-    "balanced":      {"tactical": 0.25, "statistical": 0.25, "level": 0.15, "character": 0.15, "financial": 0.10, "fitness": 0.10},
-    "quality_first": {"tactical": 0.25, "statistical": 0.25, "level": 0.30, "character": 0.10, "financial": 0.00, "fitness": 0.10},
+    "value":         {"tactical": 0.25, "statistical": 0.17, "form": 0.08, "level": 0.05, "character": 0.15, "financial": 0.20, "fitness": 0.10},
+    "balanced":      {"tactical": 0.25, "statistical": 0.17, "form": 0.08, "level": 0.15, "character": 0.15, "financial": 0.10, "fitness": 0.10},
+    "quality_first": {"tactical": 0.25, "statistical": 0.17, "form": 0.08, "level": 0.30, "character": 0.10, "financial": 0.00, "fitness": 0.10},
 }
 WEIGHTS = WEIGHT_SETS["balanced"]
+NO_FORM = {"defender", "goalkeeper"}
+EMPTY_FORM = {"score": None, "change": None, "lines": [], "notes": []}
 
 # Defenders' tactical fit comes from their role scores, blended by what the system asks of them:
 # possession and back-three build-up sides want ball-players, direct sides want stoppers.
@@ -70,6 +73,9 @@ stated system, the #1 strength, the #1 risk, and a clear recommendation consiste
 the verdict. Use only the facts provided; do not add stats, injuries or history.
 When projection_next_season is present, it is the forecast model's per-90 output next season at the
 target club (pred_ with an 80% range lo_ to hi_). Mention the most relevant projection and its range.
+form_last_three_seasons is his output by season; when output_change_vs_two_seasons_before is below -0.2
+or above 0.2, say so in plain words (falling or rising output), and mention a finishing streak far from
+his xG when a risk names one.
 Return one summary per player_id."""
 
 KEY_STATS = ["minutes_played", "goals", "assists", "npxG_p90", "xA_p90", "key_passes_p90",
@@ -93,6 +99,7 @@ async def write_reports(state: Dict) -> Dict:
     benchmark = await get_context().find_player(c.benchmark_player) if c.benchmark_player else None
 
     gaps = value_gaps(candidates, fins)
+    service = await get_context().forecast()
 
     reports: List[ScoutingReport] = []
     for cand in candidates:
@@ -110,13 +117,18 @@ async def write_reports(state: Dict) -> Dict:
             # The forecast model's role score replaces the raw-stat rating, read as a percentile.
             stat = percentile(role_score)
         level = cand.get("calibre")
+        form = form_of(service, cand["name"], cand.get("team", "")) if service is not None else EMPTY_FORM
         w = dict(WEIGHT_SETS.get(c.price_attitude, WEIGHTS))
         if level is None:                       # no level known: its weight goes to output
             w["statistical"] += w.pop("level")
+        if form["score"] is None or family in NO_FORM:
+            # A trend in xG + xA says little about a defender, and nothing without two seasons to compare.
+            w["statistical"] += w.pop("form")
         overall = round(
             fit * w["tactical"]
             + stat * w["statistical"]
             + (level or 0) * w.get("level", 0)
+            + (form["score"] or 0) * w.get("form", 0)
             + char.attitude_score * 10 * w["character"]
             + fin.value_for_money_score * w["financial"]
             + fitness(char.injury_risk_score, cand.get("age"), 27 if c.price_attitude == "value" else 32)
@@ -141,7 +153,7 @@ async def write_reports(state: Dict) -> Dict:
             verdict=verdict(overall, char.injury_risk_score, fin.transfer_feasibility),
             strengths=strengths(cand),
             weaknesses=weaknesses(cand, family),
-            risk_factors=list(cand.get("notes") or []) + risks(char, fin, cand.get("age")),
+            risk_factors=list(cand.get("notes") or []) + form["notes"] + risks(char, fin, cand.get("age")),
             similar_players=[p["name"] for p in engine.find_similar(cand, n=3, exclude_id=pid)],
             benchmark_comparison={benchmark["name"]: cosine_similarity(cand, benchmark)} if benchmark else {},
             key_stats={k: cand.get(k, 0) for k in KEY_STATS},
@@ -153,6 +165,9 @@ async def write_reports(state: Dict) -> Dict:
             why_recommended=cand.get("why_recommended", ""),
             positions=cand.get("positions") or {},
             calibre=level,
+            form_score=form["score"] if "form" in w else None,
+            form_change=form["change"],
+            form_trend=form["lines"],
             role_fit=cand.get("role_fit") or {},
             score_weights={**w, "decline_from": 27 if c.price_attitude == "value" else 32},
             data_sources=sorted(set(cand.get("sources", []) + char.sources)),
@@ -287,6 +302,8 @@ async def summarise(reports: List[ScoutingReport], c: SearchConstraints, style: 
         "key_stats": r.key_stats, "strengths": r.strengths, "weaknesses": r.weaknesses, "risks": r.risk_factors,
         "market_value_m": r.financial_assessment.current_market_value_eur if r.financial_assessment else None,
         "projection_next_season": r.projection or None, "role_score": r.role_score,
+        "form_last_three_seasons": r.form_trend or None,
+        "output_change_vs_two_seasons_before": r.form_change,
     } for r in reports]
     out = await llm.structured(
         ExecutiveSummaries,

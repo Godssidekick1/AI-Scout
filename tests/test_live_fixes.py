@@ -627,3 +627,29 @@ def test_star_wording_names_the_club():
     from agents.request_parser import fallback_parse
     assert fallback_parse("a winger for villa, the best goal threat of the team").team_role_club == "buying_club"
     assert fallback_parse("a winger, the star of his team").team_role_club == "his_club"
+
+
+def test_form_compares_last_season_with_the_two_before():
+    from analysis.form import notes, trend
+    salah = [{"season": 2025, "team": "Liverpool", "minutes": 2163, "gi_p90": 0.60, "npg": 6, "npxG": 8.1},
+             {"season": 2024, "team": "Liverpool", "minutes": 3392, "gi_p90": 0.97, "npg": 20, "npxG": 20.9},
+             {"season": 2023, "team": "Liverpool", "minutes": 2556, "gi_p90": 1.02, "npg": 13, "npxG": 16.6}]
+    t = trend(salah)
+    assert round(t["change"], 2) == -0.39 and t["score"] < 5
+    said = " | ".join(notes(salah, t))
+    assert "Output down 39%" in said and "Minutes fell from 3,392 to 2,163" in said
+    foden = [{"season": 2025, "team": "City", "minutes": 2083, "gi_p90": 0.55, "npg": 7, "npxG": 6.7},
+             {"season": 2024, "team": "City", "minutes": 1770, "gi_p90": 0.59, "npg": 7, "npxG": 6.2},
+             {"season": 2023, "team": "City", "minutes": 2895, "gi_p90": 0.62, "npg": 19, "npxG": 11.3}]
+    assert 35 < trend(foden)["score"] < 45 and notes(foden, trend(foden)) == []   # a gentle dip, no flag
+    hot = [{"season": 2025, "team": "X", "minutes": 2500, "gi_p90": 0.6, "npg": 19, "npxG": 11.3},
+           {"season": 2024, "team": "X", "minutes": 2500, "gi_p90": 0.6, "npg": 9, "npxG": 9.0}]
+    assert "rarely lasts" in notes(hot, trend(hot))[0]
+    assert trend(salah[:1]) is None                                  # one season: nothing to compare
+    assert trend([dict(salah[0], minutes=300)] + salah[1:]) is None  # too few minutes last season
+
+
+def test_form_carries_a_share_of_the_score():
+    from agents.report_writer import WEIGHT_SETS
+    for w in WEIGHT_SETS.values():
+        assert w["form"] == 0.08 and round(sum(w.values()), 6) == 1.0

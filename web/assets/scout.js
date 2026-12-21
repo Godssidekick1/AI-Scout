@@ -760,6 +760,9 @@ function detail(r, run) {
         ${scoreParts(r).map(([label, v]) => bar(label, v)).join("")}
       </div>
       ${r.executive_summary ? `<p class="muted" style="font-size:13.5px;margin:0 0 12px">${esc(r.executive_summary)}</p>` : ""}
+      ${(r.form_trend || []).length ? `<details class="form-trend" style="font-size:13px;margin:0 0 12px">
+        <summary class="muted" style="cursor:pointer">Form${r.form_change != null ? `: output ${r.form_change >= 0 ? "up" : "down"} ${Math.abs(Math.round(r.form_change * 100))}% on the two seasons before` : ""}</summary>
+        <div class="faint" style="font-size:12.5px;margin-top:6px">${r.form_trend.map(esc).join("<br>")}</div></details>` : ""}
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <a class="btn primary" href="${href}">Full report ${ICON.arrow}</a>
         <button class="btn star-big" type="button" data-act="star" data-for="${esc(r.player_id)}">${listed ? `${ICON.starOn} On shortlist` : `${ICON.star} Shortlist`}</button>
@@ -827,6 +830,7 @@ function scoreParts(r) {
   return [
     ["tactical", "Tactical fit", r.tactical_fit_score],
     ["statistical", "Output", r.statistical_rating],
+    ["form", "Form", r.form_score],
     ["level", "Level", r.calibre],
     ["character", "Character", r.character_score * 10],
     ["financial", "Value for money", r.financial_viability],

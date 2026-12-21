@@ -74,6 +74,9 @@ class ScoutingReport(BaseModel):
     why_recommended: str = ""                        # the finder agent's own one-line reason
     positions: Dict[str, float] = Field(default_factory=dict)   # {Transfermarkt position: share of starts}
     calibre: Optional[float] = None                  # level 0-100 (analysis.calibre)
+    form_score: Optional[float] = None               # 0-100 from last season's xG + xA against the two before (analysis.form)
+    form_change: Optional[float] = None              # that change as a fraction (-0.39 = down 39%)
+    form_trend: List[str] = Field(default_factory=list)   # one line per season: minutes, xG + xA, goals against xG
     role_fit: Dict[str, float] = Field(default_factory=dict)
     score_weights: Dict[str, float] = Field(default_factory=dict)   # the weights behind overall_score
     data_sources: List[str] = Field(default_factory=list)

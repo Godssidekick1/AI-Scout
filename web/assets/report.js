@@ -131,6 +131,9 @@ function render(r, run) {
       ${(ch.injury_history || []).length ? `<div class="faint" style="font-size:12.5px;margin:-4px 0 12px">
         ${ch.injury_history.map(esc).join("<br>")}
         ${(ch.sources || []).includes("transfermarkt_lineups") ? "<br>From matchday squads in the Transfermarkt open dataset: a missed game can also be a suspension or a national-team tournament." : ""}</div>` : ""}
+      ${(r.form_trend || []).length ? `<div style="font-size:13.5px;margin:0 0 12px">
+        <div class="muted" style="margin-bottom:4px">Form${r.form_change != null ? `: output ${r.form_change >= 0 ? "up" : "down"} ${Math.abs(Math.round(r.form_change * 100))}% on the two seasons before` : ""}</div>
+        <div class="faint" style="font-size:12.5px">${r.form_trend.map(esc).join("<br>")}</div></div>` : ""}
       ${list(r.risk_factors, "warn", "No risks flagged.")}
       ${(ch.discipline_issues || []).length ? `<details style="margin-top:12px;font-size:13.5px"><summary class="muted" style="cursor:pointer">What the news says (${ch.discipline_issues.length})</summary>
         ${list(ch.discipline_issues, "", "")}</details>` : ""}
@@ -206,6 +209,7 @@ function scoreBars(r) {
   const parts = [
     ["tactical", "Tactical fit", r.tactical_fit_score],
     ["statistical", "Output", r.statistical_rating],
+    ["form", "Form", r.form_score],
     ["level", "Level", r.calibre],
     ["character", "Character", r.character_score * 10],
     ["financial", "Value for money", r.financial_viability],

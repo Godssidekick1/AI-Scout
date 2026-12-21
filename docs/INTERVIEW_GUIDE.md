@@ -338,14 +338,14 @@ in the output."
 ## 9. Scoring, level and verdicts (current version)
 
 ```
-overall = tactical * w_t + output * w_o + level * w_l + character * w_c + value_for_money * w_v + fitness * w_f
+overall = tactical * w_t + output * w_o + form * w_form + level * w_l + character * w_c + value_for_money * w_v + fitness * w_f
 ```
 
-| Weights | tactical | output | level | character | value | fitness |
-|---|---|---|---|---|---|---|
-| value brief ("bargain", "hidden gem") | 0.25 | 0.25 | 0.05 | 0.15 | 0.20 | 0.10 |
-| balanced (default) | 0.25 | 0.25 | 0.15 | 0.15 | 0.10 | 0.10 |
-| quality first ("world class", "money no object") | 0.25 | 0.25 | 0.30 | 0.10 | 0.00 | 0.10 |
+| Weights | tactical | output | form | level | character | value | fitness |
+|---|---|---|---|---|---|---|---|
+| value brief ("bargain", "hidden gem") | 0.25 | 0.17 | 0.08 | 0.05 | 0.15 | 0.20 | 0.10 |
+| balanced (default) | 0.25 | 0.17 | 0.08 | 0.15 | 0.15 | 0.10 | 0.10 |
+| quality first ("world class", "money no object") | 0.25 | 0.17 | 0.08 | 0.30 | 0.10 | 0.00 | 0.10 |
 
 - **Tactical fit**: for defenders, a blend of their two role scores weighted by what the system wants
   (possession and back-three sides 65% ball-playing); for others, the system's feature profile.
@@ -355,6 +355,14 @@ overall = tactical * w_t + output * w_o + level * w_l + character * w_c + value_
   share 0.65), Getafe and Union Berlin direct (0.35-0.39), Villa balanced. A named system wins.
 - **Output**: the model's projected role score read as a percentile of players in the role
   (0 -> 50, +1 SD -> 84). The old linear 50 + 15z kept every star in the 60s, so nobody reached a GO.
+- **Form** (`analysis/form.py`): last season's xG + xA per 90 against the minutes-weighted two seasons
+  before; form = 50 + 125 x change, clipped to 0-100 (down 40% -> 0). Not used for defenders, or
+  without 600 minutes last season and 900 over the two before; then its weight goes to output. A drop
+  of 25%+, minutes falling by a third, or goals 4+ away from xG become risk lines. Goals against xG are
+  shown, not scored: finishing streaks regress. Why: the user asked why Foden was on a Villa list after
+  "his previous seasons". His chances barely fell (0.62 -> 0.59 -> 0.55, form 39); what fell was his
+  goals (19 from 11.3 xG in 2023-24, then 7 and 7) and his minutes. Salah (0.99 -> 0.60, form 1) is the
+  real decline, and dropped from GO to CAUTION.
 - **Level**: calibre (section 5, `analysis/calibre.py`).
 - **Fitness**: (10 - injury risk) x 10, minus 8 a year past 32 (past 27 on value briefs, for resale).
   Injury risk comes from **availability** (`data_sources/availability.py`): the share of his club's
