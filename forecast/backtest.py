@@ -23,6 +23,7 @@ from analysis.league_normalizer import get_coefficient
 from forecast.config import METRICS
 from forecast.model import (ALL_TERMS, MinutesModel, ProjectionModel, Z80, pair_weights, prepare,
                             weighted_rmse)
+from forecast.table import pace
 
 LADDER: List[tuple] = [
     ("ability", ()),
@@ -86,9 +87,9 @@ def run(ps: pd.DataFrame, pairs: pd.DataFrame, test_seasons: Sequence[int],
 
         mm = MinutesModel().fit(tr, ps)
         mins_hat = mm.predict(te, ps)
-        y_min = te["minutes_next"].to_numpy(float)
+        y_min = (te["pace_next"] if "pace_next" in te else te["minutes_next"]).to_numpy(float)
         minutes_rows.append({"season": S, "n": len(te),
-                             "same_minutes_rmse": float(np.sqrt(np.mean((y_min - te["minutes"].to_numpy(float)) ** 2))),
+                             "same_minutes_rmse": float(np.sqrt(np.mean((y_min - pace(te).to_numpy(float)) ** 2))),
                              "model_rmse": float(np.sqrt(np.mean((y_min - mins_hat) ** 2)))})
 
     if not truth:

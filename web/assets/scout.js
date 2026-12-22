@@ -716,9 +716,9 @@ function card(r, i, animate) {
     <div class="club">${esc(club(r.team))} · ${esc(league(r.league))} · ${r.age ?? "–"}</div>
     <div class="row"><span class="score">${num(r.overall_score)}<small>/100</small></span><span class="verdict ${verdictClass(r.verdict)}">${esc(r.verdict)}</span></div>
     <div class="mini">
-      <span>Value<b>${money(r.financial_assessment?.current_market_value_eur)}</b></span>
+      <span>Value<b>${money(r.financial_assessment?.current_market_value_eur)}</b>${r.financial_assessment?.fee_chance != null ? `<small class="faint" title="Likely fee ${money(r.financial_assessment.likely_fee_m)}, from similar deals, if his club sells">${Math.round(r.financial_assessment.fee_chance * 100)}% in budget</small>` : ""}</span>
       <span>Fit<b>${num(r.tactical_fit_score)}</b></span>
-      <span>Minutes<b>${mins ? Math.round(mins).toLocaleString() : "–"}</b></span>
+      <span>Minutes<b>${mins ? Math.round(mins).toLocaleString() : "–"}${mins && r.season_share < 0.995 ? `<small class="faint" title="The latest archived stats for his league stop ${Math.round(r.season_share * 100)}% of the way through the season"> in ${Math.round(r.season_share * 100)}% of the season</small>` : ""}</b></span>
     </div>
     <div class="faint" style="font-size:11.5px;margin-top:6px">${esc(positionsText(r.positions))}</div>
     <button class="star${listed ? " on" : ""}" type="button" aria-pressed="${listed}" aria-label="${listed ? "Remove from" : "Add to"} shortlist">${listed ? ICON.starOn : ICON.star}</button>

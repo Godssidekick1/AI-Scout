@@ -136,7 +136,7 @@ class UnderstatSource(BaseSource):
             return []
         cache_key = f"understat:league:{slug}:{self.season}"
         cached = self.cache.get(cache_key)
-        if cached is not None:
+        if cached is not None and (UnderstatSource.site_down or not cached.get("partial")):
             return cached.get("players", [])
 
         players = [] if UnderstatSource.site_down else (await self._fetch_json_api(slug) or await self._fetch_html(slug))
@@ -205,6 +205,7 @@ class UnderstatSource(BaseSource):
         if not name:
             return None
         minutes = self._safe_int(p.get("time"))
+        share = self._safe_float(p.get("_played")) or 1.0      # under 1: a copy saved mid-season
         n90 = max(minutes / 90, 1.0)
 
         def per90(key: str) -> float:
@@ -217,6 +218,8 @@ class UnderstatSource(BaseSource):
             "league": league,
             "understat_position": p.get("position", ""),
             "minutes_played": minutes,
+            "season_share": share,
+            "minutes_pace": int(minutes / share),              # what "did he play enough" is judged on
             "games": self._safe_int(p.get("games")),
             "goals": self._safe_int(p.get("goals")),
             "assists": self._safe_int(p.get("assists")),
@@ -252,7 +255,7 @@ def filter_players(rows: List[Dict], position: Optional[str] = None, min_minutes
     """Players with enough minutes in the requested role, best first by `sort_by`."""
     out = [
         p for p in rows
-        if p["minutes_played"] >= min_minutes
+        if p.get("minutes_pace", p["minutes_played"]) >= min_minutes
         and (not position or position_matches(p["understat_position"], position))
     ]
     out.sort(key=lambda p: p.get(sort_by, 0.0), reverse=True)

@@ -21,7 +21,7 @@ import re
 import unicodedata
 from typing import Dict, List, Optional, Tuple
 
-from analysis.standing import (REGULAR, ROLE_RANK, counting_seasons, established, meets_team_role, recent,
+from analysis.standing import (REGULAR, ROLE_RANK, counting_seasons, established, meets_team_role, played, recent,
                                short_season_note, target_board, target_rank, target_reason, team_role_reason)
 from data_sources.availability import risk_from
 from analysis.calibre import LEVEL_FLOOR, LEVEL_LABEL, calibre, meets_level
@@ -136,9 +136,10 @@ async def check(p: ProposedCandidate, c: SearchConstraints) -> Tuple[Optional[Ca
     if stats is None:
         return None, "not found in the latest available top-5 league data"
     seasons = await standing_of(stats["name"], stats["team"])
-    if stats["minutes_played"] < c.min_minutes and not (len(seasons) > 1 and seasons[1]["minutes"] >= REGULAR):
+    enough = stats.get("minutes_pace", stats["minutes_played"])     # full-season rate when our copy is partial
+    if enough < c.min_minutes and not (len(seasons) > 1 and played(seasons[1]) >= REGULAR):
         # A short last season after a regular one (an injury) passes with a note in the report.
-        return None, f"only {stats['minutes_played']} minutes last season (< {c.min_minutes})"
+        return None, f"only {enough} minutes last season (< {c.min_minutes})"
     if not position_matches(stats["understat_position"], c.position):
         return None, f"plays {stats['understat_position']!r}, not a {c.position}"
     if c.target_leagues and stats["league"] not in c.target_leagues:
@@ -185,6 +186,10 @@ async def check(p: ProposedCandidate, c: SearchConstraints) -> Tuple[Optional[Ca
         sources=sources,
         **_ea_fields(ea),
     )
+    share = stats.get("season_share", 1.0)
+    if share < 0.995:
+        cand.notes.append(f"His {cand.season} stats cover only the first {share:.0%} of the season "
+                          "(Understat is down; this is the latest archived copy)")
     await attach_projection(cand, c)
     if cand.calibre is None:
         cand.calibre = calibre(None, None, value, age)
@@ -202,9 +207,9 @@ async def check(p: ProposedCandidate, c: SearchConstraints) -> Tuple[Optional[Ca
         # Not for current-season stats, where Transfermarkt's club can be a loanee's parent club.
         cand.team = club
     if c.experience == "proven" and seasons and not established(seasons):
-        mins = " and ".join(f"{s['minutes']}" for s in seasons)
+        mins = " and ".join(f"{played(s)}" for s in seasons)
         return None, f"not established: {mins} league minutes over his last {len(seasons)} season(s)"
-    if c.experience == "proven" and not seasons and stats["minutes_played"] < REGULAR:
+    if c.experience == "proven" and not seasons and enough < REGULAR:
         return None, f"not established: {stats['minutes_played']} league minutes last season"
     if c.team_role in ROLE_RANK and c.team_role_club == "buying_club" and c.target_team:
         refused = await buying_club_role(cand, c)
@@ -331,7 +336,7 @@ async def attach_projection(cand: Candidate, c: SearchConstraints) -> None:
         cand.positions = {k: round(float(v), 3) for k, v in sorted(shares.items(), key=lambda kv: -kv[1])}
     elif isinstance(row.get("tm_sub_position"), str):
         cand.positions = {row["tm_sub_position"]: 1.0}       # no lineup data: his listed position
-    cand.calibre = calibre(row.get("elo"), row.get("minutes"), cand.market_value_eur_m, cand.age)
+    cand.calibre = calibre(row.get("elo"), row.get("minutes_pace", row.get("minutes")), cand.market_value_eur_m, cand.age)
     tm = row.get("tm_id")
     cand.tm_id = int(tm) if tm is not None and tm == tm else None
 

@@ -176,14 +176,16 @@ def _forecast_row(row) -> Dict:
 def add_calibre(df, service):
     """A calibre column (analysis.calibre) for a frame of the model's players."""
     import pandas as pd
+    from forecast.table import pace
     if df is None or df.empty:
         return df
     cur = service.current()
     elo = dict(zip(cur["us_id"], cur["elo"])) if "elo" in cur else {}
     age = df["age_now"] if "age_now" in df else df["age"]
+    mins = dict(zip(cur["us_id"], pace(cur)))
     vals = df["market_value_eur"] if "market_value_eur" in df else pd.Series(None, index=df.index)
     df = df.copy()
-    df["calibre"] = [calibre(elo.get(u), m, None if v != v or v is None else v / 1e6, a)
+    df["calibre"] = [calibre(elo.get(u), mins.get(u, m), None if v != v or v is None else v / 1e6, a)
                      for u, m, v, a in zip(df["us_id"], df["minutes"], vals, age)]
     return df
 

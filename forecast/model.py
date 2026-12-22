@@ -32,6 +32,7 @@ import numpy as np
 import pandas as pd
 
 from forecast.config import LEAGUES, METRICS, POSITION_GROUPS, REFERENCE_LEAGUE
+from forecast.table import pace
 
 ALL_TERMS: Tuple[str, ...] = ("league", "team", "style", "usage", "age", "trend")
 DECAY = 0.6                        # weight of a season relative to the one after it
@@ -299,11 +300,11 @@ class MinutesModel:
 
     @staticmethod
     def _X(pairs: pd.DataFrame, ps: pd.DataFrame) -> np.ndarray:
-        prev = ps.set_index(["us_id", "season"])["minutes"]
+        prev = pace(ps).set_axis(pd.MultiIndex.from_frame(ps[["us_id", "season"]]))   # full-season minutes
         keys = list(zip(pairs["us_id"], pairs["season"] - 1))
         minutes_prev = np.array([prev.get(k, 0.0) for k in keys], float)
         age = pairs["age"].fillna(pairs["age"].median() if pairs["age"].notna().any() else 25).to_numpy(float)
-        return np.column_stack([pairs["minutes"].to_numpy(float), minutes_prev, age, (age - 26) ** 2,
+        return np.column_stack([pace(pairs).to_numpy(float), minutes_prev, age, (age - 26) ** 2,
                                 pairs["mover"].to_numpy(float),
                                 (pairs["elo_next"] - pairs["elo"]).to_numpy(float) / 100])
 
@@ -312,7 +313,8 @@ class MinutesModel:
         self.mean, self.scale = X.mean(0), X.std(0) + 1e-9
         Z = np.column_stack([(X - self.mean) / self.scale, np.ones(len(X))])
         pen = np.r_[np.full(X.shape[1], self.ridge), 1e-6]
-        self.coef = _ridge(Z, pairs["minutes_next"].to_numpy(float), np.ones(len(X)), pen)
+        target = pairs["pace_next"] if "pace_next" in pairs else pairs["minutes_next"]
+        self.coef = _ridge(Z, target.to_numpy(float), np.ones(len(X)), pen)
         return self
 
     def predict(self, pairs: pd.DataFrame, ps: pd.DataFrame) -> np.ndarray:

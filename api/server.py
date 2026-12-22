@@ -222,7 +222,16 @@ async def api_not_found(rest: str):
     return JSONResponse({"detail": "Not found"}, status_code=404)
 
 
-app.mount("/", StaticFiles(directory=WEB, html=True), name="web")
+class FreshStatic(StaticFiles):
+    """Pages and scripts are revalidated on every load (a 304 when unchanged). Without this a browser kept
+    an old scout.js after an update and showed new results with the old page."""
+    def file_response(self, *args, **kwargs):
+        resp = super().file_response(*args, **kwargs)
+        resp.headers["Cache-Control"] = "no-cache"
+        return resp
+
+
+app.mount("/", FreshStatic(directory=WEB, html=True), name="web")
 
 
 def main(argv=None) -> None:

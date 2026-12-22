@@ -299,7 +299,7 @@ used.
 
 | Need | First choice | When it failed | Fallback |
 |---|---|---|---|
-| Season stats | understat.com | Maintenance page for weeks | Latest cached season (2025-26 for EPL, Serie A, La Liga; 2024-25 for Bundesliga and Ligue 1); history rebuilt from the Internet Archive |
+| Season stats | understat.com | Maintenance page for weeks | Latest cached season: 2025-26 complete for EPL, Serie A, La Liga, and archived part-way for Bundesliga (61%) and Ligue 1 (41%); history rebuilt from the Internet Archive |
 | Age, value, contract, club | transfermarkt.com scraper | HTTP 403 | CC0 Transfermarkt dataset (as of 21 Nov 2026), no injuries |
 | Team strength | ClubElo API | Down | Own Elo from football-data.co.uk results |
 | Defending, duels, progression | (Understat has none) | n/a | premierleague.com and legaseriea.it Opta APIs, FBref tables via a GitHub release |
@@ -356,7 +356,11 @@ overall = tactical * w_t + output * w_o + form * w_form + level * w_l + characte
 - **Output**: the model's projected role score read as a percentile of players in the role
   (0 -> 50, +1 SD -> 84). The old linear 50 + 15z kept every star in the 60s, so nobody reached a GO.
 - **Form** (`analysis/form.py`): last season's xG + xA per 90 against the minutes-weighted two seasons
-  before; form = 50 + 125 x change, clipped to 0-100 (down 40% -> 0). Not used for defenders, or
+  before; form = 50 + 125 x fall (down 40% -> 0) or 50 + 85 x rise, clipped to 0-100. The slopes come
+  from 2,957 past player-seasons: the next season keeps 65% of a fall but 44% of a rise. A rise is
+  measured from the better of the two seasons before, so a recovery isn't growth. The honest caveat: the
+  projection already prices in about 95% of a change, so form is a small weight the user asked for, not
+  new predictive power. Not used for defenders, or
   without 600 minutes last season and 900 over the two before; then its weight goes to output. A drop
   of 25%+, minutes falling by a third, or goals 4+ away from xG become risk lines. Goals against xG are
   shown, not scored: finishing streaks regress. Why: the user asked why Foden was on a Villa list after
@@ -514,6 +518,33 @@ Tell these in STAR form (situation, task, action, result). Each has a regression
 - **Fix**: the search runs as a task that outlives the stream; its result is kept for 15 minutes at
   `/api/scout/<run_id>`. The page collects it there if the stream drops, and after a reload it
   reattaches to a search still running.
+
+### 15. Whole seasons were missing, and I had called it "a known gap"
+- **Problem:** Kane's newest season showed as 2024-25 and Raphinha's 2023-24 didn't exist. Four recent
+  league-seasons were absent (La Liga 2023, Serie A 2022, Bundesliga and Ligue 1 2025).
+- **Cause:** Understat was down and the Archive rebuild accepted only complete pages. The Archive cuts
+  pages at 1 MiB, which loses the end of the player list, and the newest leagues were only saved mid-season.
+- **Fix:** `understat_archive --partial` merges the latest copies: final totals where the cut page has
+  them, an earlier whole copy for the rest. Every row carries `season_share`; "did he play enough" rules use
+  minutes at full-season pace, per-90 rates and displayed minutes stay as they were, and reports say how much
+  of the season they cover. A partial season is refetched when Understat answers again.
+- **Checks:** PSG's players sum to 25.3 npxG against 25.0 in Understat's own team table, over 14 matches.
+  On the same 4,345 held-out pairs accuracy is unchanged (npxG error 0.0775 -> 0.0773): the gain is
+  coverage. Luis Diaz (Bayern) went from judged on an old Liverpool season to top of the Villa list.
+- **Lesson:** "documented" isn't the same as "harmless". Check what a gap does to real answers.
+
+### 16. "Are those players honestly obtainable under 70M?"
+- **Problem:** four players valued at exactly EUR 70M got a GO on a EUR 70M budget. The check compared
+  market value with the budget, and value isn't a fee.
+- **Fix:** `analysis/fees.py` fits log(fee / value) on 982 real sales (big-five buyers, since 2017, value
+  15M+). English buyers pay about 26% more and each year of age takes off about 4%. Reports show the likely fee, its 80%
+  range and the chance it fits the budget; a GO needs two in three.
+- **Tested on 326 later deals:** with a budget equal to value it predicted 51% would fit, 53% did; the 80%
+  range held 88%. As a point estimate it barely beats market value (0.289 against 0.301 mean log error):
+  the honest spread is what it adds.
+- **What I didn't add:** a premium for a club's star. I expected one; top-2 attackers sold for +4%, inside noise.
+- **Limit:** only clubs that sold are in the data. Whether a club would sell at all is unknown, which is why
+  the bar is two in three (a judgement call, not a fitted number).
 
 ---
 

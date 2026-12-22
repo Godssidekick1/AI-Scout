@@ -11,6 +11,12 @@ the same cache key the live loader uses. The build then runs unchanged.
 
     python -m forecast.data.understat_archive            # fill the cache, 2014 to last season
     python -m forecast.data.understat_archive --dry-run  # just report coverage
+    python -m forecast.data.understat_archive --partial  # then fill what is still missing from in-season copies
+
+Some seasons have no complete copy: the Archive cuts pages at 1 MiB (the end of the player list, which
+is ordered by goals, is lost), and newer pages load their data separately. `--partial` merges the latest
+usable copies, newest first, and marks every row with the share of the season it covers (`_played`).
+A partial season is replaced by the real one as soon as understat.com answers again.
 """
 
 from __future__ import annotations
@@ -74,6 +80,80 @@ def _parse(text: str) -> Tuple[Optional[list], Optional[list]]:
         except (json.JSONDecodeError, AttributeError):
             return None, None
     return _embedded(text, "playersData"), _embedded(text, "datesData")
+
+
+def cut_rows(text: str) -> Optional[list]:
+    """The complete rows of a playersData list that the Archive cut off at its 1 MiB limit."""
+    i = text.find("playersData")
+    start = text.find("JSON.parse('", i) if i >= 0 else -1
+    if start < 0:
+        return None
+    raw = text[start + len("JSON.parse('"):]
+    end = raw.rfind("\\x7D")                   # the last closing brace, as Understat escapes it
+    if end < 0:
+        return None
+    try:
+        return json.loads(raw[:end + 4].encode("utf-8").decode("unicode_escape") + "]")
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return None
+
+
+def merge_partial(copies: List[str], season: int) -> Tuple[Optional[list], float]:
+    """(rows, share of the season the whole copy covers) from page texts ordered newest first. A row comes
+    from the newest copy that has him; stops at the first copy with its whole player list."""
+    rows: Dict[str, dict] = {}
+    for text in copies:
+        players, dates = _parse(text)
+        whole = bool(players)
+        players = players or cut_rows(text)
+        if not players or not dates or season_of(dates) != season:
+            continue
+        played = sum(bool(d.get("isResult")) for d in dates) / len(dates)
+        for p in players:
+            rows.setdefault(str(p["id"]), {**p, "_played": round(played, 3)})
+        if whole:
+            return list(rows.values()), played
+    return None, 0.0                          # only cut copies: the rest of the league is unknown
+
+
+def partial_copies(client: httpx.Client, slug: str, season: int, pause_s: float) -> List[Tuple[str, str]]:
+    """(timestamp, url) of copies saved during or just after the season, newest first. Asks the index
+    about three exact pages (a prefix search over the whole site is slow for the Archive)."""
+    found = []
+    for url in (f"understat.com/getLeagueData/{slug}/{season}", f"understat.com/league/{slug}/{season}",
+                f"understat.com/league/{slug}"):
+        yearless = not url.endswith(str(season))
+        params = {"url": url, "output": "json", "filter": "statuscode:200", "fl": "timestamp,original,length",
+                  "from": f"{season}1001", "to": f"{season + 1}0810" if yearless else f"{season + 3}0101"}
+        try:
+            r = client.get(CDX, params=params, timeout=60)
+            r.raise_for_status()
+            rows = r.json()[1:] if r.text.strip() else []
+        except (httpx.HTTPError, ValueError) as e:
+            logger.warning("Wayback index failed for %s (%s)", url, e)
+            rows = []
+        found += [(ts, u) for ts, u, size in rows if str(size).isdigit() and int(size) > 20000]   # smaller: no data in it
+        time.sleep(pause_s)
+    return sorted(set(found), reverse=True)
+
+
+def fill_partial(slug: str, season: int, client: httpx.Client, cache: DataCache, dry_run: bool = False,
+                 pause_s: float = 2.0, tries: int = 7) -> str:
+    texts: List[str] = []
+    for ts, url in partial_copies(client, slug, season, pause_s)[:tries]:
+        text = fetch(client, ts, url)
+        time.sleep(pause_s)
+        if text is None:
+            continue
+        texts.append(text)
+        rows, played = merge_partial(texts, season)
+        if rows:
+            if not dry_run:
+                cache.set(f"understat:league:{slug}:{season}",
+                          {"players": rows, "source": f"wayback-partial:{ts}", "partial": True, "played": round(played, 3)})
+            full = sum(r["_played"] >= 0.995 for r in rows)
+            return f"partial: {len(rows)} players, {full} with full-season totals, the rest after {played:.0%} of matches"
+    return "missing: no usable in-season copy"
 
 
 def validate(html: str, season: int, slug: str = "") -> Tuple[Optional[list], str]:
@@ -290,8 +370,18 @@ def main(argv: Optional[List[str]] = None) -> None:
     ap.add_argument("--last-season", type=int, default=None, help="default: last completed season")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--force", action="store_true", help="refetch seasons already in the cache")
+    ap.add_argument("--partial", action="store_true", help="only fill still-missing seasons from in-season copies")
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    if args.partial:
+        cache = DataCache(cache_dir=str(settings.cache_path), ttl_hours=24 * 365 * 100)
+        last = current_understat_season() - 1 if args.last_season is None else args.last_season
+        with httpx.Client(headers=HEADERS) as client:
+            for slug in UNDERSTAT_LEAGUES.values():
+                for season in range(args.first_season, last + 1):
+                    if args.force or cache.get(f"understat:league:{slug}:{season}") is None:
+                        print(f"{slug} {season}: {fill_partial(slug, season, client, cache, args.dry_run)}", flush=True)
+        return
     status = fill_cache(args.first_season, args.last_season, args.dry_run, args.force)
     ok = sum(not s.startswith("missing") for s in status.values())
     print(f"\n{ok} of {len(status)} league-seasons available")

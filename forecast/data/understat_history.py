@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 
 FIRST_SEASON = 2014
 COLUMNS = ["us_id", "name", "team", "league", "season", "understat_position", "minutes", "games",
-           "goals", "assists", "xG", "npg", *METRICS]
+           "goals", "assists", "xG", "npg", *METRICS, "season_share"]
 
 
 def _num(value) -> float:
@@ -55,6 +55,7 @@ def rows_from_raw(raw: Iterable[Dict], league: str, season: int) -> List[Dict]:
             "goals": _num(p.get("goals")), "assists": _num(p.get("assists")),
             "xG": _num(p.get("xG")), "npg": _num(p.get("npg")),          # xG - npxG = penalties taken x 0.76
             **{m: _num(p.get(m)) for m in METRICS},
+            "season_share": _num(p.get("_played")) or 1.0,               # under 1: a copy saved mid-season
         })
     return out
 
@@ -73,7 +74,8 @@ async def load_seasons(seasons: Iterable[int], leagues: Iterable[str] = LEAGUES,
 
     def cached(lg: str, s: int) -> bool:
         key = f"understat:league:{UNDERSTAT_LEAGUES.get(lg)}:{s}"
-        return (live_cache if s >= current else history_cache).get(key) is not None
+        hit = (live_cache if s >= current else history_cache).get(key)
+        return hit is not None and not hit.get("partial")     # a partial season is refetched once the site is up
     missing = [(lg, s) for s in seasons for lg in leagues if not cached(lg, s)]
     if offline:
         UnderstatSource.site_down = "offline (--offline)"

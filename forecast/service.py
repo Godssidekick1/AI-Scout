@@ -27,7 +27,7 @@ from forecast.config import METRICS
 from forecast.model import MinutesModel, ProjectionModel, history_features
 from forecast.roles import (ROLES, RoleProfile, group_centres, metric_scales, role_scores, style_vector,
                             target_vector, uses_defensive, value_gap)
-from forecast.table import expected_share, team_totals
+from forecast.table import expected_share, full_season, pace, team_totals
 
 logger = logging.getLogger(__name__)
 
@@ -149,7 +149,7 @@ class ForecastService:
         rows["mover"] = rows["team_next"] != rows["team"]
         for m in METRICS:
             if target is not None:
-                exp = np.array([expected_share(p, float(target[f"team_{m}"])) for p in rows[m]])
+                exp = np.array([expected_share(p, float(target[f"team_{m}"])) for p in full_season(rows, m)])
                 rows[f"dusage_{m}"] = np.where(rows["mover"], exp - rows[f"share_{m}"], 0.0)
                 lvl = f"team_level_{m}"
                 if lvl in rows and lvl in target and float(target[lvl]) > 0:
@@ -328,7 +328,7 @@ class ForecastService:
         role: RoleProfile = ROLES[role_key] if isinstance(role_key, str) else role_key
         cur = self.current()
         cur = self.in_latest_season(cur)
-        cur = cur[cur["group"].isin(role.groups) & (cur["minutes"] >= min_minutes)]
+        cur = cur[cur["group"].isin(role.groups) & (pace(cur) >= min_minutes)]
         active = self._profile_col(cur["us_id"], "active")
         cur = cur[active.isna() | active.astype(bool)]
         now_club, now_league = self._profile_col(cur["us_id"], "current_club"), self._profile_col(cur["us_id"], "current_league")

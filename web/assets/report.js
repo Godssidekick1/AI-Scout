@@ -99,7 +99,7 @@ function render(r, run) {
   ${projection(r)}
 
   <div class="card section" style="margin-top:16px">
-    <h2>Last season</h2>
+    <h2>Last season${r.season_share < 0.995 ? ` <span class="faint" style="font-size:13px;font-weight:400">first ${Math.round(r.season_share * 100)}% of it</span>` : ""}</h2>
     <div class="tiles">${STAT.filter(([k]) => r.key_stats?.[k] !== undefined).map(([k, l, d]) =>
       `<div class="tile"><span>${l}</span><b>${k === "minutes_played" ? Math.round(r.key_stats[k]).toLocaleString() : num(r.key_stats[k], d)}</b></div>`).join("")}</div>
   </div>
@@ -114,12 +114,15 @@ function render(r, run) {
       <h2>Money</h2>
       <dl class="kv">
         <dt>Market value</dt><dd>${money(fa.current_market_value_eur)}${fa.market_value_is_estimate ? " <span class='faint'>(estimate)</span>" : ""}</dd>
+        ${fa.likely_fee_m ? `<dt>Likely fee</dt><dd>${money(fa.likely_fee_m)} <span class="faint">(${Math.round(fa.fee_low_m)}–${Math.round(fa.fee_high_m)}M)</span></dd>
+        ${fa.fee_chance != null ? `<dt>Within budget</dt><dd>${Math.round(fa.fee_chance * 100)}% <span class="faint">if his club sells</span></dd>` : ""}` : ""}
         <dt>Contract until</dt><dd>${esc(fa.contract_end_date || "–")}${fa.years_remaining ? ` <span class="faint">(${num(fa.years_remaining, 1)} yrs)</span>` : ""}</dd>
         <dt>Estimated wage</dt><dd>${fa.estimated_wage_weekly_eur ? `€${Math.round(fa.estimated_wage_weekly_eur / 1000)}k / week` : "–"}</dd>
         <dt>Agent</dt><dd>${esc(fa.agent || "–")}</dd>
         <dt>Deal difficulty</dt><dd>${esc(fa.transfer_feasibility || "–")}</dd>
         <dt>Value gap</dt><dd>${r.value_gap != null ? `${r.value_gap > 0 ? "+" : ""}${Math.round(r.value_gap * 100)}%` : "–"}</dd>
       </dl>
+      ${fa.likely_fee_m ? `<div class="faint" style="font-size:12.5px;margin-top:10px">Likely fee: what big-five clubs have paid since 2017 for players of his value and age, with an 80% range. Clubs that refuse to sell never show up in that data.</div>` : ""}
       ${r.value_gap != null ? `<div class="faint" style="font-size:12.5px;margin-top:10px">Value gap: how much more his forecast output is worth than his price. Above zero means cheap for what he does.</div>` : ""}
     </div>
     <div class="card section">

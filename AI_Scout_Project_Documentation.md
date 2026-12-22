@@ -300,7 +300,7 @@ Defensive, duel and progression rates (tackles, interceptions, aerials, progress
 | Source | Used for | Key? | Status 20 Dec 2026 | If it fails |
 |---|---|---|---|---|
 | **Understat** (live) | Current-season xG family: minutes, goals, assists, npxG, xA, shots, key passes, xGChain, xGBuildup, cards | No | ❌ Maintenance page | Newest cached season per league: 2025-26 (PL, La Liga, Serie A), 2024-25 (Bundesliga, Ligue 1) |
-| Understat history (cache + Internet Archive) | Seasons 2014-15 to 2025-26 for the model | No | ✅ Cached (gaps: La Liga 2023, Bundesliga 2025, Serie A 2014/16/22, Ligue 1 2014–16 and 2025) | Past seasons are kept forever |
+| Understat history (cache + Internet Archive) | Seasons 2014-15 to 2025-26 for the model | No | ✅ Cached (gaps: Serie A 2014/16, Ligue 1 2014–16; part-season copies: La Liga 2023, Serie A 2022, Bundesliga 2025, Ligue 1 2025) | Past seasons are kept forever |
 | **Transfermarkt** live scraper | Age, value, contract, agent, injuries at run time | No | ❌ HTTP 403 | The CC0 dataset for age, value, contract, agent; injuries reported as unknown |
 | Transfermarkt open dataset (dcaribou, CC0) | Birth dates, positions, values, transfers, lineups for the model | No | ✅ Updated 5 Sep 2026 | Cached on disk |
 | **premierleague.com** API (Opta) | PL defensive, duel and passing counters, 2008-09 onward | No | ✅ 2026-27 live | GitHub CSV mirror |
@@ -365,6 +365,7 @@ python main.py --graph         # print the graph as Mermaid
 python -m forecast.build                       # fetch, backtest, fit, save
 python -m forecast.build --elo results         # Elo from results instead of ClubElo
 python -m forecast.data.understat_archive      # rebuild Understat history from the Internet Archive
+python -m forecast.data.understat_archive --partial   # fill what is still missing from in-season copies
 python -m forecast.predict find "replace Saka, under 23, outside the Premier League, hidden gems"
 python -m forecast.predict player "Bukayo Saka" --to "Real Madrid"
 ```

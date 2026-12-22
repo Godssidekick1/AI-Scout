@@ -33,27 +33,35 @@ def player_seasons(us: pd.DataFrame, tm_players: Optional[pd.DataFrame] = None,
     """One row per (us_id, season). A player who played for two big-five teams in one
     season keeps the team where he played most minutes, with totals summed."""
     us = us[us["minutes"] >= 0].copy()
+    if "season_share" not in us:
+        us["season_share"] = 1.0
+    us["season_share"] = us["season_share"].fillna(1.0).clip(0.05, 1.0)
 
-    # Team totals per team-season, from every player row (before aggregating movers).
-    team_tot = us.groupby(["team", "league", "season"])[list(METRICS) + ["minutes"]].sum()
+    # Team totals per team-season, from every player row (before aggregating movers), in full-season
+    # units: a copy saved after 60% of the matches would otherwise make its clubs look 40% weaker.
+    full = us[["team", "league", "season"]].join(us[list(METRICS) + ["minutes"]].div(us["season_share"], axis=0))
+    team_tot = full.groupby(["team", "league", "season"])[list(METRICS) + ["minutes"]].sum()
     team_tot.columns = [f"team_{m}" for m in METRICS] + ["team_minutes"]
 
     us = us.sort_values("minutes", ascending=False)
     agg = {"name": "first", "team": "first", "league": "first", "understat_position": "first",
            "minutes": "sum", "games": "sum", "goals": "sum", "assists": "sum", **{m: "sum" for m in METRICS}}
     agg.update({c: "sum" for c in ("xG", "npg") if c in us})
+    agg["season_share"] = "min"
     ps = us.groupby(["us_id", "season"], as_index=False).agg(agg)
     # Penalties taken: Understat gives every penalty 0.76 xG and leaves it out of npxG.
     # Builds made before xG was kept have no penalty data (NaN).
     ps["pens"] = (np.round(np.maximum(ps["xG"] - ps["npxG"], 0) / PENALTY_XG) if "xG" in ps else np.nan)
     ps = ps.join(team_tot, on=["team", "league", "season"])
 
+    ps["minutes_pace"] = ps["minutes"] / ps["season_share"]      # his minutes over a full season at this rate
+
     matches = np.maximum(ps["team_minutes"].to_numpy(float) / 990, 1.0)   # 11 players x 90 minutes a match
     for m in METRICS:
         ps[f"{m}_p90"] = per90(ps[m].to_numpy(float), ps["minutes"].to_numpy(float))
         ps[f"team_level_{m}"] = ps[f"team_{m}"].to_numpy(float) / matches   # team output per match: its style
         team_total = ps[f"team_{m}"].to_numpy(float)
-        ps[f"share_{m}"] = np.where(team_total > 0, ps[m] / np.maximum(team_total, 1e-9), 0.0)
+        ps[f"share_{m}"] = np.where(team_total > 0, ps[m] / ps["season_share"] / np.maximum(team_total, 1e-9), 0.0)
 
     # Transfermarkt profile: age at 1 August of the season, detailed position.
     ps["tm_id"] = ps["us_id"].map(us_to_tm or {})
@@ -77,6 +85,17 @@ def player_seasons(us: pd.DataFrame, tm_players: Optional[pd.DataFrame] = None,
     return ps.reset_index(drop=True)
 
 
+def pace(df: pd.DataFrame) -> pd.Series:
+    """Full-season minutes at his rate so far. Same as `minutes` for a complete season, and for tables
+    built before partial seasons existed."""
+    return df["minutes_pace"].fillna(df["minutes"]) if "minutes_pace" in df else df["minutes"]
+
+
+def full_season(df: pd.DataFrame, m: str) -> pd.Series:
+    """A season total in full-season units, to compare with team totals."""
+    return df[m] / df["season_share"].fillna(1.0) if "season_share" in df else df[m]
+
+
 def team_totals(ps: pd.DataFrame) -> pd.DataFrame:
     """Team totals per (team, league, season), as stored on the player rows."""
     cols = [f"team_{m}" for m in METRICS] + [f"team_level_{m}" for m in METRICS if f"team_level_{m}" in ps] + ["elo"]
@@ -94,6 +113,7 @@ def expected_share(player_total: float, new_team_total: float) -> float:
 def season_pairs(ps: pd.DataFrame) -> pd.DataFrame:
     """Join each player-season t to the same player's season t+1."""
     nxt = ps[["us_id", "season", "team", "league", "minutes", "elo", *[f"{m}_p90" for m in METRICS]]].copy()
+    nxt["pace_next"] = pace(ps)
     nxt["season"] = nxt["season"] - 1
     nxt = nxt.rename(columns={"team": "team_next", "league": "league_next", "minutes": "minutes_next",
                               "elo": "elo_next", **{f"{m}_p90": f"y_{m}" for m in METRICS}})
@@ -116,7 +136,7 @@ def season_pairs(ps: pd.DataFrame) -> pd.DataFrame:
                 new_tot.append(np.nan)
         new_tot = np.array(new_tot)
         exp = np.array([expected_share(p, t) if not np.isnan(t) else s
-                        for p, t, s in zip(pairs[m], new_tot, pairs[f"share_{m}"])])
+                        for p, t, s in zip(full_season(pairs, m), new_tot, pairs[f"share_{m}"])])
         pairs[f"dusage_{m}"] = np.where(pairs["mover"], exp - pairs[f"share_{m}"], 0.0)
         pairs[f"dstyle_{m}"] = style_change(pairs, totals, league_level_median(ps), m)
     pairs["target_season"] = pairs["season"] + 1

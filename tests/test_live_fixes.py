@@ -3,6 +3,7 @@ the Transfermarkt dataset fallback."""
 
 import asyncio
 import gzip
+import json
 import time
 from datetime import date
 
@@ -653,3 +654,99 @@ def test_form_carries_a_share_of_the_score():
     from agents.report_writer import WEIGHT_SETS
     for w in WEIGHT_SETS.values():
         assert w["form"] == 0.08 and round(sum(w.values()), 6) == 1.0
+
+
+def test_a_recovery_is_not_a_rise_and_rises_count_less_than_falls():
+    from analysis.form import lines, trend
+    s = lambda season, gi, mins=2000, **k: {"season": season, "team": "X", "minutes": mins, "gi_p90": gi, "npg": 5,
+                                            "npxG": 5.0, "assists": 3, "xA": 3.0, **k}
+    rashford = trend([s(2025, 0.71, 1739), s(2024, 0.56, 1435), s(2023, 0.33, 2292)])
+    assert rashford["change"] > 0.6 and 65 < rashford["score"] < 80       # measured from 0.56, not the bad year
+    assert trend([s(2025, 0.55), s(2024, 0.30), s(2023, 0.60)])["score"] == 50.0     # back near his old level
+    up, down = trend([s(2025, 0.6), s(2024, 0.5)])["score"], trend([s(2025, 0.4), s(2024, 0.5)])["score"]
+    assert up - 50 < 50 - down                                            # +20% moves less than -20%
+    assert "2025-26 (first 61% of the season): X" in lines([s(2025, 0.6, share=0.614)])[0]
+
+
+def _understat_page(players, played, total, season=2023, cut=None):
+    esc = lambda x: json.dumps(x).replace("{", "\\x7B").replace("}", "\\x7D").replace('"', "\\x22")
+    dates = [{"datetime": f"{season}-08-{10 + i:02d} 20:00:00", "isResult": i < played} for i in range(total)]
+    page = f"var datesData = JSON.parse('{esc(dates)}');var playersData = JSON.parse('{esc(players)}');"
+    return page[:cut] if cut else page
+
+
+def test_a_cut_final_page_is_completed_from_an_earlier_whole_one():
+    from forecast.data.understat_archive import _parse, merge_partial
+    row = lambda i, t: {"id": str(i), "player_name": f"P{i}", "time": str(t)}
+    final = _understat_page([row(1, 3000), row(2, 2500), row(3, 2000)], 10, 10)
+    final = final[:final.rfind("\\x7B") + 20]                             # the Archive stops inside player 3
+    april = _understat_page([row(1, 2400), row(2, 2000), row(3, 1500)], 8, 10)
+    assert _parse(final)[0] is None
+    rows, played = merge_partial([final, april], 2023)
+    assert [(r["id"], r["time"], r["_played"]) for r in rows] == [("1", "3000", 1.0), ("2", "2500", 1.0), ("3", "1500", 0.8)]
+    assert played == 0.8
+    assert merge_partial([final], 2023) == (None, 0.0)                    # the lost players stay unknown: not used
+    assert merge_partial([april], 2024)[0] is None                        # another season's page
+
+
+def test_a_partial_season_is_judged_at_full_season_pace():
+    from analysis.standing import established
+    from data_sources.understat_source import UnderstatSource, filter_players
+    from forecast.data.understat_history import rows_from_raw
+    from forecast.table import player_seasons
+    raw = [{"id": str(i), "player_name": f"P{i}", "team_title": "A", "position": "F", "time": "990", "games": "11",
+            "npxG": "5", "_played": 0.5} for i in range(1, 12)]
+    import pandas as pd
+    ps = player_seasons(pd.DataFrame(rows_from_raw(raw, "bundesliga", 2025)))
+    r = ps.iloc[0]
+    assert r.minutes == 990 and r.minutes_pace == 1980                    # the real minutes are kept
+    assert round(r.npxG_p90, 3) == round(5 * 90 / 990, 3)                 # rates are not scaled
+    assert r.team_npxG == 110 and round(r.share_npxG, 4) == round(1 / 11, 4)
+    assert established([{"minutes": 990, "pace": 1980}]) and not established([{"minutes": 990}])
+    live = UnderstatSource()._normalise(raw[0], "bundesliga", 2025)
+    assert live["minutes_played"] == 990 and filter_players([live], None, 1500)
+
+
+REAL_FETCH = UnderstatSource._fetch_league_raw        # the offline fixture replaces it
+
+
+def test_a_partial_season_is_refetched_once_understat_is_back(monkeypatch):
+    from data_sources.data_cache import DataCache
+    cache = DataCache(cache_dir=str(settings.cache_path))
+    cache.set("understat:league:Bundesliga:2025", {"players": [{"id": "1"}], "partial": True})
+    src = UnderstatSource(cache=cache, season=2025)
+
+    async def whole(self, slug):
+        return [{"id": "1"}, {"id": "2"}]
+    monkeypatch.setattr(UnderstatSource, "_fetch_json_api", whole)
+    monkeypatch.setattr(UnderstatSource, "site_down", "maintenance page")
+    assert len(run(REAL_FETCH(src, "bundesliga"))) == 1
+    monkeypatch.setattr(UnderstatSource, "site_down", None)
+    assert len(run(REAL_FETCH(src, "bundesliga"))) == 2
+    assert "partial" not in cache.get("understat:league:Bundesliga:2025")
+
+
+def test_a_go_depends_on_the_likely_fee_not_the_market_value():
+    import numpy as np
+    import pandas as pd
+    from agents.financial_analyst import feasibility
+    from agents.report_writer import risks, verdict
+    from analysis.fees import fit
+    from models.scouting_report import CharacterReport, FinancialAssessment
+    rng = np.random.default_rng(1)
+    eng, age = rng.integers(0, 2, 600).astype(float), rng.uniform(19, 33, 600)
+    d = pd.DataFrame({"english": eng, "age": age, "value": rng.uniform(15e6, 90e6, 600),
+                      "ratio": np.exp(0.25 * eng - 0.04 * (age - 25) + rng.normal(0, 0.4, 600))})
+    m = fit(d)
+    assert 0.15 < m.coef[1] < 0.35 and m.coef[2] < 0                      # English buyers pay more, age pays less
+    young, old = m.estimate(70, 22, True, 70), m.estimate(70, 31, False, 70)
+    assert young["fee"] > 70 and young["chance"] < 0.5 < old["chance"] and young["low"] < young["fee"] < young["high"]
+    assert m.estimate(30, 25, True, 70)["chance"] > 0.9 and m.estimate(70, 25, True)["chance"] is None
+    assert fit(d.head(50)) is None                                        # too few deals: no estimate
+    assert verdict(86, 2, "Tight", 0.6) == "CAUTION" and verdict(86, 2, "Moderate", 0.7) == "GO"
+    assert verdict(86, 2, "Tight") == "GO"                                # no fee data: as before
+    assert feasibility(70, None, 70, 0.45) == "Likely over budget" and feasibility(40, None, 70, 0.94) == "Easy"
+    assert feasibility(75, None, 70, 0.9) == "Over budget"
+    fin = FinancialAssessment(player_id="1", likely_fee_m=73.5, fee_low_m=43.3, fee_high_m=124.7, fee_chance=0.45)
+    said = risks(CharacterReport(player_id="1", player_name="X"), fin)
+    assert "about EUR 74M" in said[0] or "about EUR 73M" in said[0]

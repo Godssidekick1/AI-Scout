@@ -96,6 +96,7 @@ python -m forecast.build              # download data, backtest, fit, save (need
 python -m forecast.build --synthetic  # same pipeline on generated data, offline
 python -m forecast.build --check      # check that understat.com, the Transfermarkt dataset and ClubElo are reachable
 python -m forecast.data.understat_archive  # rebuild Understat history from Internet Archive copies when understat.com is down
+python -m forecast.data.understat_archive --partial  # then fill what is still missing from in-season copies
 python -m forecast.build --elo results  # team strength from football-data.co.uk results instead of ClubElo
 ```
 

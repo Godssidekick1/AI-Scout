@@ -15,6 +15,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 
 from analysis.player_comparison import PlayerComparisonEngine, cosine_similarity
 from analysis.club_style import club_style
+from analysis.fees import GO_CHANCE
 from analysis.form import form_of
 from analysis.tactical_fit import statistical_rating, system_key, tactical_fit, weighted_score
 from config import settings
@@ -150,7 +151,7 @@ async def write_reports(state: Dict) -> Dict:
             financial_viability=fin.value_for_money_score,
             injury_risk=char.injury_risk_score,
             overall_score=overall,
-            verdict=verdict(overall, char.injury_risk_score, fin.transfer_feasibility),
+            verdict=verdict(overall, char.injury_risk_score, fin.transfer_feasibility, fin.fee_chance),
             strengths=strengths(cand),
             weaknesses=weaknesses(cand, family),
             risk_factors=list(cand.get("notes") or []) + form["notes"] + risks(char, fin, cand.get("age")),
@@ -167,6 +168,7 @@ async def write_reports(state: Dict) -> Dict:
             calibre=level,
             form_score=form["score"] if "form" in w else None,
             form_change=form["change"],
+            season_share=cand.get("season_share") or 1.0,
             form_trend=form["lines"],
             role_fit=cand.get("role_fit") or {},
             score_weights={**w, "decline_from": 27 if c.price_attitude == "value" else 32},
@@ -228,10 +230,11 @@ def fitness(injury_risk: float, age, decline_from: int = 32) -> float:
     return max(base, 0.0)
 
 
-def verdict(overall: float, injury_risk: float, feasibility: str) -> str:
+def verdict(overall: float, injury_risk: float, feasibility: str, fee_chance: Optional[float] = None) -> str:
     if feasibility == "Over budget":
         return "NO-GO"
-    if overall >= 70 and injury_risk < 5:
+    affordable = fee_chance is None or fee_chance >= GO_CHANCE      # his likely fee, not his market value
+    if overall >= 70 and injury_risk < 5 and affordable:
         return "GO"
     if overall >= 50:
         return "CAUTION"
@@ -292,6 +295,10 @@ def risks(char: CharacterReport, fin: FinancialAssessment, age=None) -> List[str
         out.append("Market value is a model estimate, not Transfermarkt")
     if fin.transfer_feasibility == "Over budget":
         out.append("Exceeds budget")
+    elif fin.fee_chance is not None and fin.fee_chance < GO_CHANCE:
+        out.insert(0, f"The fee may not fit: similar deals suggest about EUR {fin.likely_fee_m:.0f}M (80% range "
+                      f"{fin.fee_low_m:.0f}-{fin.fee_high_m:.0f}M), a {fin.fee_chance:.0%} chance of landing within "
+                      "budget, and only if his club sells")
     return out or ["No major risk factors identified"]
 
 
@@ -302,6 +309,8 @@ async def summarise(reports: List[ScoutingReport], c: SearchConstraints, style: 
         "key_stats": r.key_stats, "strengths": r.strengths, "weaknesses": r.weaknesses, "risks": r.risk_factors,
         "market_value_m": r.financial_assessment.current_market_value_eur if r.financial_assessment else None,
         "projection_next_season": r.projection or None, "role_score": r.role_score,
+        "likely_fee_m": r.financial_assessment.likely_fee_m if r.financial_assessment else None,
+        "chance_fee_within_budget_if_sold": r.financial_assessment.fee_chance if r.financial_assessment else None,
         "form_last_three_seasons": r.form_trend or None,
         "output_change_vs_two_seasons_before": r.form_change,
     } for r in reports]

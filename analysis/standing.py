@@ -22,6 +22,8 @@ from typing import Dict, List, Optional
 
 import pandas as pd
 
+from forecast.table import pace
+
 REGULAR = 1500              # minutes: a regular season
 TWO_SEASONS = 2400          # minutes over the last two seasons that also make him established
 ROLE_RANK = {"talisman": 2, "key_player": 4}
@@ -36,10 +38,11 @@ def table(service) -> pd.DataFrame:
     key = id(service)
     if key not in _TABLES:
         ps = service.ps[["us_id", "season", "team", "minutes", "npxG_p90", "xA_p90"]].copy()
+        ps["pace"] = pace(service.ps)
         ps["gi"] = (ps["npxG_p90"].fillna(0) + ps["xA_p90"].fillna(0)) * ps["minutes"] / 90
         ps["gi_rank"] = ps.groupby(["team", "season"])["gi"].rank(ascending=False, method="min").astype(int)
         _TABLES.clear()
-        _TABLES[key] = ps[["us_id", "season", "team", "minutes", "gi_rank"]]
+        _TABLES[key] = ps[["us_id", "season", "team", "minutes", "pace", "gi_rank"]]
     return _TABLES[key]
 
 
@@ -48,15 +51,21 @@ def recent(service, us_id, n: int = 2) -> List[Dict]:
     t = table(service)
     rows = t[t["us_id"] == us_id].sort_values(["season", "minutes"], ascending=[False, False])
     rows = rows.drop_duplicates("season").head(n)
-    return [{"season": int(r.season), "team": r.team, "minutes": int(r.minutes), "gi_rank": int(r.gi_rank)}
+    return [{"season": int(r.season), "team": r.team, "minutes": int(r.minutes), "pace": int(r.pace),
+             "gi_rank": int(r.gi_rank)}
             for r in rows.itertuples()]
+
+
+def played(s: Dict) -> int:
+    """Minutes over a full season at his rate: the season's minutes, unless our copy of it is partial."""
+    return s.get("pace", s["minutes"])
 
 
 def counting_seasons(seasons: List[Dict]) -> List[Dict]:
     """The seasons that judge his role: last season, plus the one before if last season was short."""
     if not seasons:
         return []
-    if seasons[0]["minutes"] >= REGULAR or len(seasons) == 1:
+    if played(seasons[0]) >= REGULAR or len(seasons) == 1:
         return seasons[:1]
     return seasons[:2]
 
@@ -77,12 +86,12 @@ def team_role_reason(seasons: List[Dict], role: str) -> str:
 def established(seasons: List[Dict]) -> bool:
     if not seasons:
         return False
-    return seasons[0]["minutes"] >= REGULAR or sum(s["minutes"] for s in seasons[:2]) >= TWO_SEASONS
+    return played(seasons[0]) >= REGULAR or sum(played(s) for s in seasons[:2]) >= TWO_SEASONS
 
 
 def short_season_note(seasons: List[Dict]) -> Optional[str]:
     """'Only 1424 minutes last season (2862 the season before)' when last season was short after a regular one."""
-    if len(seasons) >= 2 and seasons[0]["minutes"] < REGULAR <= seasons[1]["minutes"]:
+    if len(seasons) >= 2 and played(seasons[0]) < REGULAR <= played(seasons[1]):
         return (f"Only {seasons[0]['minutes']} league minutes last season "
                 f"({seasons[1]['minutes']} the season before): check why")
     return None
@@ -112,7 +121,7 @@ def target_board(service, team: str) -> Optional[pd.DataFrame]:
     if row is None:
         return None
     ps = service.in_latest_season(service.ps)
-    sq = ps[(ps["team"] == row["team"]) & (ps["league"] == row["league"]) & (ps["minutes"] >= TARGET_MIN_MINUTES)]
+    sq = ps[(ps["team"] == row["team"]) & (ps["league"] == row["league"]) & (pace(ps) >= TARGET_MIN_MINUTES)]
     sq = sq.assign(gi=sq["npxG_p90"].fillna(0) + sq["xA_p90"].fillna(0))
     return sq.sort_values("gi", ascending=False)[["us_id", "name", "team", "gi"]].reset_index(drop=True)
 

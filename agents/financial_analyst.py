@@ -12,6 +12,7 @@ import re
 from datetime import date, datetime
 from typing import Dict, Optional
 
+from analysis.fees import GO_CHANCE, get_fee_model
 from core.context import get_context
 from core.tracing import traced_node
 from models.llm_schemas import SearchConstraints
@@ -24,14 +25,22 @@ logger = logging.getLogger(__name__)
 async def analyze_finances(state: Dict) -> Dict:
     c = SearchConstraints.model_validate(state["constraints"])
     candidates = state.get("candidates", [])
-    results = await asyncio.gather(*(assess(cand, c.budget_max_m) for cand in candidates))
+    english = await english_buyer(c.target_team)
+    results = await asyncio.gather(*(assess(cand, c.budget_max_m, english) for cand in candidates))
     return {
         "financial_assessments": {a.player_id: a.model_dump() for a in results},
         "messages": [f"Financial analysis done for {len(results)} candidates."],
     }
 
 
-async def assess(cand: Dict, budget: Optional[float]) -> FinancialAssessment:
+async def english_buyer(team: Optional[str]) -> Optional[bool]:
+    """English clubs pay about a quarter more for the same player. None when no known club is named."""
+    service = await get_context().forecast() if team else None
+    row = service._team_row(team) if service is not None else None
+    return None if row is None else row["league"] == "premier_league"
+
+
+async def assess(cand: Dict, budget: Optional[float], english: Optional[bool] = None) -> FinancialAssessment:
     market = await get_context().market_profile(cand["name"], cand.get("team")) or {}
     a = FinancialAssessment(player_id=cand["player_id"], player_name=cand["name"])
     age = cand.get("age") or 25
@@ -45,7 +54,12 @@ async def assess(cand: Dict, budget: Optional[float]) -> FinancialAssessment:
     a.years_remaining = years_remaining(a.contract_end_date)
     a.estimated_wage_weekly_eur = estimate_wages(a.current_market_value_eur, age)
     a.value_for_money_score = value_for_money(cand, a.current_market_value_eur, a.years_remaining, age)
-    a.transfer_feasibility = feasibility(a.current_market_value_eur, a.years_remaining, budget)
+    model = await asyncio.to_thread(get_fee_model)
+    likely = model.estimate(a.current_market_value_eur, age, english, budget) if model else None
+    if likely:
+        a.likely_fee_m, a.fee_low_m, a.fee_high_m = likely["fee"], likely["low"], likely["high"]
+        a.fee_chance = likely["chance"]
+    a.transfer_feasibility = feasibility(a.current_market_value_eur, a.years_remaining, budget, a.fee_chance)
     return a
 
 
@@ -90,7 +104,12 @@ def value_for_money(stats: Dict, value_m: float, years_left: Optional[float], ag
     return round(100 * r / (r + 1), 1)
 
 
-def feasibility(value_m: float, years_left: Optional[float], budget: Optional[float]) -> str:
+def feasibility(value_m: float, years_left: Optional[float], budget: Optional[float],
+                chance: Optional[float] = None) -> str:
+    """How hard the deal looks. With a fee estimate, from the chance the fee lands within budget; else from value."""
+    if budget and value_m and chance is not None and value_m <= budget:
+        return ("Easy" if chance >= 0.85 else "Moderate" if chance >= GO_CHANCE
+                else "Tight" if chance >= 0.5 else "Likely over budget")
     if budget and value_m:
         if value_m <= budget * 0.6:
             return "Easy"

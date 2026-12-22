@@ -33,6 +33,10 @@ class FinancialAssessment(BaseModel):
     estimated_wage_weekly_eur: float = 0
     value_for_money_score: float = Field(default=50.0, ge=0, le=100)
     transfer_feasibility: str = "Unknown"
+    likely_fee_m: Optional[float] = None            # analysis.fees: what clubs paid for players like him, if he is sold
+    fee_low_m: Optional[float] = None               # 80% range
+    fee_high_m: Optional[float] = None
+    fee_chance: Optional[float] = None              # chance the fee lands within the budget, if he is sold
 
 
 class ScoutingReport(BaseModel):
@@ -76,6 +80,7 @@ class ScoutingReport(BaseModel):
     calibre: Optional[float] = None                  # level 0-100 (analysis.calibre)
     form_score: Optional[float] = None               # 0-100 from last season's xG + xA against the two before (analysis.form)
     form_change: Optional[float] = None              # that change as a fraction (-0.39 = down 39%)
+    season_share: float = 1.0                        # share of the season his stats cover (under 1: archived mid-season)
     form_trend: List[str] = Field(default_factory=list)   # one line per season: minutes, xG + xA, goals against xG
     role_fit: Dict[str, float] = Field(default_factory=dict)
     score_weights: Dict[str, float] = Field(default_factory=dict)   # the weights behind overall_score

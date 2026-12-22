@@ -31,6 +31,7 @@ class Candidate(BaseModel):
     age_source: str = "unknown"        # "transfermarkt" | "llm_claim" | "unknown"
 
     minutes_played: int = 0
+    season_share: float = 1.0            # under 1: the stats come from a copy saved mid-season
     games: int = 0
     goals: int = 0
     assists: int = 0
