@@ -22,7 +22,8 @@ python -m deploy.live
 It:
 1. starts the scout server on port 8000,
 2. opens a quick tunnel with `cloudflared` (this needs no Cloudflare account, and the address is new each time),
-3. sets the Worker's `BACKEND_URL` secret to that address with `wrangler`, so the site picks it up within seconds.
+3. sets the Worker's `BACKEND_URL` secret to that address with `wrangler`,
+4. checks the public address and prints `LIVE after …s` once it answers. Until that line appears the site still shows the demo; allow a minute or two.
 
 Press **Ctrl-C** to stop, and the site falls back to the demo. The tunnel only exposes the scout server, not the rest of your PC.
 
