@@ -776,7 +776,7 @@ def from_llm(text: str, service, replace: Optional[str] = None) -> Brief:
     for i in range(_MODEL_START, len(models)):
         try:
             spec = asyncio.run(llm.structured(BriefSpec, [SystemMessage(content=LLM_PROMPT), HumanMessage(content=msg)],
-                                              name="forecast.brief", model=models[i], temperature=0.0))
+                                              name="forecast.brief", model=models[i], temperature=0.0, chain=False))
         except llm.LLMError as e:
             if "daily quota" not in str(e) and "not available" not in str(e):
                 raise

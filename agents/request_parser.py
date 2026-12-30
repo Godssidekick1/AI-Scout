@@ -11,10 +11,14 @@ from typing import Dict
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
+from agents.brief_rules import CLUB_ALIASES, fallback_parse
+from agents.brief_rules import GREETING as SMALL_TALK
 from config import settings
 from core import llm
+from core.context import get_context
 from core.tracing import traced_node
-from forecast.roles import role_from_text
+from data_sources.understat_source import position_family
+from forecast.roles import ROLES, role_from_text
 from models.llm_schemas import SearchConstraints
 
 logger = logging.getLogger(__name__)
@@ -34,6 +38,8 @@ Pick the role profile closest to what the request describes; set target_team onl
 using the club's full name ("Man City" -> Manchester City, "Spurs" -> Tottenham Hotspur, "Villa" -> Aston Villa).
 "The club" or "the team" in a brief that names a buying club is the buying club ("the 10 of the club" for a
 Villa brief means Villa's 10); "his club" is the club he plays for now.
+Never drop part of a request without a trace: what no field holds goes in cant_check, in the user's words.
+The request may be in any language, or a mix (Hinglish, Spanish); fill the fields in English.
 A coach named anywhere ("for Arteta", "under Xabi", "Slot's side") is the tactical_system, even without a formation."""
 
 
@@ -43,7 +49,9 @@ This request is a follow-up in the same conversation. The earlier brief is in <e
 request clearly starts a different search (another position, or "forget that"), keep everything the
 earlier brief asked for and apply the request on top: "only left-footed ones" adds foot left, "cheaper"
 or "less money" lowers the budget by about a third, "younger" lowers max_age by about three years, "more
-experienced" sets experience proven. Return the full combined brief."""
+experienced" sets experience proven, "no one from Barcelona" fills exclude_clubs, "age doesn't matter" clears
+the ages. If the new request changes the position, set role again for the new position. A question about
+named players ("what about Saka?") is named_players. Return the full combined brief."""
 
 
 @traced_node("request_parser")
@@ -52,7 +60,9 @@ async def parse_request(state: Dict) -> Dict:
     previous = state.get("previous_request") or ""
     errors = []
 
-    if settings.has_gemini():
+    if not previous and SMALL_TALK.fullmatch(request.strip()):
+        constraints = SearchConstraints(position="any", request_kind="not_scouting")    # no need to ask a model
+    elif settings.has_gemini():
         try:
             constraints = await llm.structured(
                 SearchConstraints,
@@ -62,15 +72,25 @@ async def parse_request(state: Dict) -> Dict:
                 name="request_parser",
                 temperature=0.0,
             )
+            constraints.read_by_rules = constraints.position_assumed = False
         except llm.LLMError as e:
             errors.append(f"request_parser: LLM failed, used keyword fallback ({e})")
-            constraints = fallback_parse(f"{previous} {request}")
+            constraints = fallback_parse(request, previous)
+            constraints.read_by_rules = True
+            await from_the_benchmark(constraints, request)
     else:
-        constraints = fallback_parse(f"{previous} {request}")
+        constraints = fallback_parse(request, previous)
+        await from_the_benchmark(constraints, request)
 
-    c = to_euros(constraints)
+    c = to_euros(as_written(constraints, request, previous))
+    reply = no_search_reply(c)
+    if reply:
+        return {"constraints": c.model_dump(), "reply": reply, "messages": ["No search needed."], "errors": errors}
     if c.target_team:
         c.target_team = CLUB_ALIASES.get(c.target_team.lower().strip(), c.target_team)
+    c.exclude_clubs = [CLUB_ALIASES.get(x.lower().strip(), x) for x in c.exclude_clubs]
+    if c.position.strip().lower() in ("", "any", "player", "footballer", "unknown", "none"):
+        c.position, c.position_assumed = "forward", c.request_kind == "search"
     if c.team_role == "any" or not c.target_team:
         c.team_role_club = "his_club"               # "the star of the buying club" needs a buying club
     if c.min_age and c.max_age and c.min_age > c.max_age:
@@ -84,6 +104,9 @@ async def parse_request(state: Dict) -> Dict:
         c.min_minutes = settings.MIN_MINUTES_FLOOR
     if c.role is None:
         c.role = role_from_text(f"{c.position} {request}")
+    if c.role and not role_fits(c.role, c.position):
+        # A follow-up "a striker instead" kept the winger brief's role, so the search returned wingers
+        c.role = role_from_text(c.position)
     summary = f"Parsed request: {c.position}"
     if c.tactical_system:
         summary += f" for {c.tactical_system}"
@@ -97,6 +120,15 @@ async def parse_request(state: Dict) -> Dict:
     extras = [f"{c.foot}-footed" if c.foot != "any" else "", f"{c.min_height_cm} cm+" if c.min_height_cm else "",
               "/".join(c.nationalities), {"expiring": "contract running down", "gettable": "gettable"}.get(c.contract, ""),
               "durable" if c.durability == "durable" else "", "international" if c.international == "capped" else ""]
+    if c.request_kind == "named_players":
+        summary = "Checking " + ", ".join(c.named_players)
+    extras += [f"or {c.second_position}" if c.second_position and not c.must_play_both else "",
+               f"also plays {c.second_position}" if c.second_position and c.must_play_both else "",
+               f"{c.min_goals}+ goals" if c.min_goals else "", f"{c.min_assists}+ assists" if c.min_assists else "",
+               f"under {c.max_height_cm} cm" if c.max_height_cm else ""]
+    ruled_out = c.exclude_players + c.exclude_clubs + c.exclude_nationalities
+    if ruled_out:
+        extras.append("ruling out " + ", ".join(ruled_out))
     if any(extras):
         summary += ", " + ", ".join(e for e in extras if e)
     if c.min_age:
@@ -109,21 +141,120 @@ async def parse_request(state: Dict) -> Dict:
     return {"constraints": c.model_dump(), "messages": [summary], "errors": errors}
 
 
+_HIS_CLUB = re.compile(r"\b(?:replace|replacing|replacement|partner|pairing|next to|alongside|lost|losing|left|leaving|injured)\b", re.I)
+
+
+async def from_the_benchmark(c: SearchConstraints, request: str) -> None:
+    """The keyword rules can't know who Saliba is, but the data does: "someone to partner Saliba" is a
+    centre-back for Arsenal."""
+    if not c.benchmark_player:
+        return
+    service = await get_context().forecast()
+    him = service.find(c.benchmark_player) if service is not None else None
+    if him is None:
+        return
+    c.benchmark_player = him["name"]                # "Trent" -> Trent Alexander-Arnold
+    if c.position == "any" and isinstance(him.get("tm_sub_position"), str):
+        c.position = him["tm_sub_position"].lower()
+    if not c.target_team and _HIS_CLUB.search(request):
+        c.target_team = him["team"]
+
+
+GREETING = ("Tell me who you're looking for and I'll search five leagues for him: a position, and anything else that "
+            "matters, like age, budget, the club he'd join or how you play. For example: \"a left-footed centre-back "
+            "for Arsenal, good on the ball, under 26, up to €50M\". You can also ask about players you have in mind: "
+            "\"is Cole Palmer worth €120M?\"")
+NO_KEEPERS = ("I can't judge goalkeepers. The free data I use covers shots, passing and defending, but has no saves or "
+              "goals prevented, so any ranking would be a guess. Ask me for any outfield position.")
+
+
+def no_search_reply(c: SearchConstraints) -> str:
+    """The answer when there is nothing to search for. "hello" and "whats the weather" used to run a full
+    three-minute search for a player at position 'any'."""
+    if c.request_kind == "not_scouting" or (c.request_kind == "named_players" and not c.named_players):
+        return GREETING
+    if position_family(c.position) == "goalkeeper":
+        return NO_KEEPERS
+    return ""
+
+
+_POUND = re.compile(r"£|\b(?:pounds?|quid|gbp|sterling)\b", re.I)
+_DOLLAR = re.compile(r"\$|\b(?:dollars?|usd|bucks)\b", re.I)
+_AGE = re.compile(r"\bu-?\d{2}\b|\bteen|\b(?:1[5-9]|[23]\d)\b(?!\s*(?:\+|-\s*\d+)?\s*(?:m\b|mil|mn|k\b|goals?|assists?|%|cm|caps|euro|"
+                  r"quid|pound))|(?:under|over|below|above|than|aged?|between|max)\s+(?:twent|thirt|eighteen|nineteen)", re.I)
+_THOUSANDS = re.compile(r"(\d+(?:[.,]\d+)?)\s*k\b(?!\s*(?:a|per|p|/)?\s*(?:week|wk|pw|w\b))", re.I)
+
+
+_UNDER = re.compile(r"\b(?:under|below|younger than)\s+(1[6-9]|[23]\d)\b(?!\s*(?:m\b|mil|mn|k\b|goals?|%|cm|euro|quid|pound))", re.I)
+_MAX_HEIGHT = re.compile(r"(?:under|below|shorter than|smaller than|less than)\s+(\d)\s*(?:ft|foot|feet|')\s*(\d{1,2})?", re.I)
+_MILLIONS = re.compile(r"(\d+(?:\.\d+)?)\s*(?:m|mil|mill|million|mn)\b", re.I)
+_TALLY = re.compile(r"\d+\s*\+?\s*(?:\w+\s+){0,2}(?:goals?|assists?|a season|per season|a year|in the league)|double figures|"
+                    r"(?:goals?|assists?|scor\w+|got|bags?|nets?)\s+(?:\w+\s+){0,2}\d+|"
+                    r"(?:ten|twelve|fifteen|twenty|thirty)\s*(?:\w+\s+){0,2}(?:goals?|assists?|a season)", re.I)
+_CENTRE_BACK = re.compile(r"cent(?:re|er)[- ]?(?:back|half)|\bcbs?\b", re.I)
+_FULL_BACK = re.compile(r"(?:left|right|full|wing)[- ]?backs?\b|\b[lr]w?bs?\b", re.I)
+# A style given as a position would skip the check on where he actually lines up.
+_STYLE_POSITIONS = [(r"^(?:.*\b)?(?:poacher|fox in the box|target (?:man|forward)|(?:pressing|complete)[ _]forward|goalscorer)$", "striker"),
+                    (r"^(?:inside|wide)[ _]forward$", "winger"), (r"^(?:ball[- _]winner|destroyer)$", "defensive midfielder"),
+                    (r"^(?:regista|deep[- _](?:lying )?playmaker)$", "defensive midfielder")]
+_CHECKED = re.compile(r"\bdiva|attitude|\bego\b|character|injur|\bpace\b|\bquick|rapid|\bfast\b", re.I)   # these are checked
+
+
+def as_written(c: SearchConstraints, request: str, previous: str = "") -> SearchConstraints:
+    """Undo what the model reads into a brief that isn't there: pounds because the club is English, millions
+    for '60k', and an age limit of its own for 'young' (it said 21 one time and 23 the next)."""
+    text = f"{previous} {request}"
+    if c.budget_currency == "GBP" and not _POUND.search(text) or c.budget_currency == "USD" and not _DOLLAR.search(text):
+        c.budget_currency = "EUR"
+    if c.budget_min_m and (not c.budget_max_m or c.budget_min_m >= c.budget_max_m):
+        c.budget_min_m = None
+    if c.budget_max_m:
+        for m in _THOUSANDS.finditer(text):
+            if abs(float(m.group(1).replace(",", ".")) - c.budget_max_m) < 0.01:
+                c.budget_max_m = c.budget_max_m / 1000
+                break
+    if c.request_kind == "named_players" and not c.budget_max_m:
+        m = _MILLIONS.search(text)              # "is Palmer worth 120m?": the price is the question
+        if m:
+            c.budget_max_m = float(m.group(1))
+            c.budget_currency = "GBP" if _POUND.search(text) else "USD" if _DOLLAR.search(text) else "EUR"
+    m = None if c.max_age is None else _UNDER.search(request)
+    if m and int(m.group(1)) == c.max_age:
+        c.max_age -= 1                          # "under 24" is 23 at most
+    m = _MAX_HEIGHT.search(text)
+    if m and not c.max_height_cm:
+        c.max_height_cm = round((int(m.group(1)) * 12 + int(m.group(2) or 0)) * 2.54)
+        c.min_height_cm = None if c.min_height_cm and c.min_height_cm >= c.max_height_cm else c.min_height_cm
+    if (c.min_goals or c.min_assists) and not _TALLY.search(text):
+        c.min_goals = c.min_assists = None      # "more goals please" is not "15 goals"
+    c.position = next((pos for pat, pos in _STYLE_POSITIONS if re.search(pat, c.position, re.I)), c.position)
+    if _CENTRE_BACK.search(text) and not _FULL_BACK.search(text) and re.search(r"(?:left|right|full)[- ]?back", c.position, re.I):
+        c.position = "centre-back"              # "right sided centre back" came back as a right-back
+    c.cant_check = [x for x in c.cant_check if not _CHECKED.search(x)]
+    if c.experience == "prospect" and c.max_age and not _AGE.search(text):
+        c.max_age = 23
+    return c
+
+
+def role_fits(role: str, position: str) -> bool:
+    """Does the role profile belong to the position? A creative_winger is no use to a striker brief."""
+    p = position.lower()
+    if re.search(r"back|defender|half\b|\bcb\b", p):
+        groups = {"CB"} if re.search(r"cent|\bcb\b|half", p) else {"FB"} if re.search(r"back\b", p) else {"CB", "FB"}
+    elif re.search(r"striker|cent(?:re|er)[- ]forward|number 9|no\.? ?9", p):
+        groups = {"ST"}
+    elif re.search(r"wing|wide", p):
+        groups = {"AM"}
+    elif "mid" in p or "playmaker" in p or "number 10" in p:
+        groups = {"CM", "AM"}
+    else:
+        return True
+    return bool(groups & set(ROLES[role].groups))
+
+
 _SYMBOL = {"GBP": "£", "USD": "$", "EUR": "€"}
 
 # Nicknames -> the names the data uses, so "Man City" finds the club's style and strength.
-CLUB_ALIASES = {
-    "man city": "Manchester City", "city": "Manchester City", "man utd": "Manchester United",
-    "man united": "Manchester United", "united": "Manchester United", "spurs": "Tottenham",
-    "tottenham hotspur": "Tottenham", "villa": "Aston Villa", "wolves": "Wolverhampton Wanderers",
-    "forest": "Nottingham Forest", "palace": "Crystal Palace", "newcastle united": "Newcastle United",
-    "west ham united": "West Ham", "brighton & hove albion": "Brighton", "brighton and hove albion": "Brighton",
-    "barca": "Barcelona", "barça": "Barcelona", "atleti": "Atletico Madrid", "atletico": "Atletico Madrid",
-    "real": "Real Madrid", "madrid": "Real Madrid", "inter milan": "Inter", "internazionale": "Inter",
-    "milan": "AC Milan", "juve": "Juventus", "psg": "Paris Saint Germain", "paris": "Paris Saint Germain",
-    "bayern": "Bayern Munich", "bvb": "Borussia Dortmund", "dortmund": "Borussia Dortmund",
-    "leverkusen": "Bayer Leverkusen", "gladbach": "Borussia M.Gladbach", "leipzig": "RasenBallsport Leipzig",
-}
 
 
 def to_euros(c: SearchConstraints) -> SearchConstraints:
@@ -134,127 +265,6 @@ def to_euros(c: SearchConstraints) -> SearchConstraints:
         rate = settings.GBP_TO_EUR if c.budget_currency == "GBP" else settings.USD_TO_EUR
         c.budget_stated = f"{_SYMBOL[c.budget_currency]}{c.budget_max_m:g}M"
         c.budget_max_m = round(c.budget_max_m * rate, 1)
+        c.budget_min_m = round(c.budget_min_m * rate, 1) if c.budget_min_m else None
         c.budget_currency = "EUR"
     return c
-
-
-_POSITIONS = [  # longest phrases first so "inverted winger" beats "winger"
-    ("inverted winger", "inverted winger"), ("box-to-box", "box-to-box midfielder"),
-    ("attacking mid", "attacking midfielder"), ("defensive mid", "defensive midfielder"),
-    ("centre-back", "centre-back"), ("center-back", "centre-back"), ("right-back", "right-back"),
-    ("left-back", "left-back"), ("full-back", "full-back"), ("wing-back", "wing-back"),
-    ("goalkeeper", "goalkeeper"), ("keeper", "goalkeeper"), ("striker", "striker"),
-    ("number 9", "striker"), ("no.9", "striker"), ("no.10", "attacking midfielder"),
-    ("winger", "winger"), ("forward", "striker"), ("midfielder", "midfielder"),
-    ("cdm", "defensive midfielder"), ("defender", "centre-back"),
-]
-
-_LEAGUES = {
-    "premier league": "premier_league", "epl": "premier_league", "la liga": "la_liga",
-    "bundesliga": "bundesliga", "serie a": "serie_a", "ligue 1": "ligue_1",
-}
-
-
-def fallback_parse(request: str) -> SearchConstraints:
-    """Keyword rules used when Gemini is unavailable."""
-    req = request.lower()
-
-    position = next((pos for kw, pos in _POSITIONS if re.search(rf"(?<![a-z]){re.escape(kw)}", req)), "winger")
-
-    budget = None
-    m = re.search(r"(?:budget|max|up to|under|€|£|\$|eur)\s*[€£$]?\s*(\d+(?:\.\d+)?)\s*(m|million|mn)\b", req) \
-        or re.search(r"\b(\d+(?:\.\d+)?)\s*(m|million|mn)\b", req)
-    currency = "EUR"
-    if m:
-        budget = float(m.group(1))
-        if "£" in req or "pound" in req or "gbp" in req:
-            currency = "GBP"
-        elif "$" in req or "dollar" in req or "usd" in req:
-            currency = "USD"
-
-    max_age = None
-    m = re.search(r"under\s+(\d{2})", req)
-    if m:
-        max_age = int(m.group(1)) - 1
-    else:
-        m = re.search(r"(?:max(?:imum)? age|aged? up to|at most)\s+(\d{2})", req)
-        if m:
-            max_age = int(m.group(1))
-
-    min_age = None
-    m = re.search(r"(?:over|older than|above)\s+(\d{2})(?!\s*(?:m|million|mn)\b)", req)
-    if m:
-        min_age = int(m.group(1)) + 1
-    else:
-        m = re.search(r"(?:at least|aged? at least|minimum age)\s+(\d{2})|(\d{2})\s*(?:\+|or older|and over)", req)
-        if m:
-            min_age = int(m.group(1) or m.group(2))
-
-    level = "any"
-    if re.search(r"world[- ]class|elite|best in the world|marquee|superstar|galactico|statement signing", req):
-        level = "world_class"
-    elif re.search(r"established|top[- ]level|champions league|top[- ]four|big[- ]club|ready[- ]made|proven", req):
-        level = "top_club"
-    elif re.search(r"\bregular\b|first[- ]team|starter|reliable|dependable", req):
-        level = "starter"
-    elif re.search(r"backup|back-up|rotation|depth|squad (?:player|filler)|cover\b|stopgap", req):
-        level = "squad"
-    experience = "any"
-    if re.search(r"experienc|seasoned|veteran|battle[- ]tested|proven|been there|established", req):
-        experience = "proven"
-    elif re.search(r"wonderkid|prospect|high ceiling|one for the future|youngster", req):
-        experience = "prospect"
-    team_role = "any"
-    if re.search(r"talisman|main man|focal point|go-to|best (?:goal )?threat|main (?:goal )?threat|the 10 of|"
-                 r"number 10 of|first name on the team ?sheet|carr(?:y|ies) the team|match[- ]winner|"
-                 r"difference[- ]maker|star (?:man|player)|the star of|dominant", req):
-        team_role = "talisman"
-    elif re.search(r"key (?:player|man|attacker)|important player|big part of|one of their best", req):
-        team_role = "key_player"
-    role_club = "his_club" if re.search(r"\bhis (?:club|team|side)\b|at a .*(?:club|side)", req) else "buying_club"
-    foot = ("both" if re.search(r"two[- ]footed|both feet|ambipedal", req) else
-            "left" if re.search(r"left[- ]foot|leftie|lefty|left footer", req) else
-            "right" if re.search(r"right[- ]foot|right footer", req) else "any")
-    height = None
-    m = re.search(r"(\d)\s*(?:ft|foot|feet|')\s*(\d{1,2})?", req)
-    if m:
-        height = round((int(m.group(1)) * 12 + int(m.group(2) or 0)) * 2.54)
-    elif re.search(r"\btall\b|imposing|\bgiant\b|aerial presence|towering|\bbig\b (?:centre|center|striker|cb)", req):
-        height = 186
-    nations = []
-    if re.search(r"homegrown|home[- ]grown", req):
-        nations = ["England", "Wales", "Scotland", "Northern Ireland", "Republic of Ireland"]
-    elif re.search(r"\benglish\b", req):
-        nations = ["England"]
-    contract = ("expiring" if re.search(r"contract (?:running|winding) down|expiring|final year|on a free|"
-                                        r"free agent|free transfer|bosman|pre-contract|out of contract|"
-                                        r"last year of his (?:deal|contract)", req) else
-                "gettable" if re.search(r"willing to leave|wants? (?:out|a move)|unsettled|pushing for a move|"
-                                        r"gettable|attainable|realistic|pipe dream", req) else "any")
-    durability = "durable" if re.search(r"injury[- ]prone|stays fit|durable|robust|ever[- ]present|"
-                                        r"iron man|plays every (?:game|week)|reliable fitness", req) else "any"
-    international = "capped" if re.search(r"full international|international experience|plays for his "
-                                          r"country|tournament experience|\bcapped\b", req) else "any"
-    price = "balanced"
-    if re.search(r"bargain|cheap|undervalued|hidden gem|moneyball|shoestring|value for money", req):
-        price = "value"
-    elif re.search(r"money no object|whatever it takes|best available", req) or level in ("world_class", "top_club"):
-        price = "quality_first"
-
-    system = None
-    if "slot" in req or "4-3-3" in req:
-        system = "Arne Slot 4-3-3"
-    elif "guardiola" in req or "possession" in req:
-        system = "Guardiola possession"
-    elif "arteta" in req:
-        system = "Arteta positional play"
-    elif "conte" in req or "3-5-2" in req:
-        system = "Conte 3-5-2"
-
-    leagues = [key for name, key in _LEAGUES.items() if name in req]
-
-    return SearchConstraints(position=position, tactical_system=system, budget_max_m=budget, budget_currency=currency,
-                             min_age=min_age, max_age=max_age, target_leagues=sorted(set(leagues)),
-                             level=level, experience=experience, price_attitude=price, team_role=team_role, team_role_club=role_club,
-                             foot=foot, min_height_cm=height, nationalities=nations, contract=contract,
-                             durability=durability, international=international)

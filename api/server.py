@@ -76,6 +76,11 @@ class RunQuota:
         self.today += 1
         return ""
 
+    def give_back(self, ip: str) -> None:
+        """A message that needed no search ("hello") doesn't use up the visitor's hour. It still counts towards
+        the day's total, because it cost a Gemini call."""
+        self.by_ip[ip] = self.by_ip.get(ip, [])[:-1]
+
 
 quota = RunQuota(int(os.environ.get("SCOUT_RUNS_PER_IP_HOUR", "3")), int(os.environ.get("SCOUT_RUNS_PER_DAY", "40")))
 
@@ -143,13 +148,15 @@ def _prune(now: float) -> None:
         del _results[k]
 
 
-async def _run(query: str, run_id: str, queue: asyncio.Queue, previous: Optional[Dict] = None) -> None:
+async def _run(query: str, run_id: str, queue: asyncio.Queue, previous: Optional[Dict] = None, ip: str = "") -> None:
     from agents.scout_workflow import astream_scout
     final = None
     try:
         async for event in astream_scout(query, previous):
             if event.get("type") == "result":
                 final = event
+                if event["result"].get("reply"):
+                    quota.give_back(ip)
             queue.put_nowait(event)
     except Exception as e:  # noqa: BLE001 - tell the page instead of dropping the connection
         logger.exception("scout run failed")
@@ -173,7 +180,8 @@ async def scout(req: ScoutRequest, request: Request):
     run_id = uuid.uuid4().hex
     _results[run_id] = (None, None)
     queue: asyncio.Queue = asyncio.Queue()
-    task = asyncio.create_task(_run(req.query, run_id, queue, req.previous.model_dump() if req.previous else None))
+    task = asyncio.create_task(_run(req.query, run_id, queue, req.previous.model_dump() if req.previous else None,
+                                    client_ip(request)))
     _tasks.add(task)
     task.add_done_callback(_tasks.discard)
 

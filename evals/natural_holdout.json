@@ -1,0 +1,231 @@
+[
+ {
+  "q": "hey mate",
+  "expect": {
+   "reply": "Tell me who"
+  }
+ },
+ {
+  "q": "write me a poem about messi",
+  "expect": {
+   "reply": "Tell me who"
+  }
+ },
+ {
+  "q": "best keeper under 23 to replace alisson",
+  "expect": {
+   "reply": "goalkeepers"
+  }
+ },
+ {
+  "q": "would Nico Williams be a good signing for arsenal at 80 million pounds?",
+  "expect": {
+   "request_kind": "named_players",
+   "named_players_include": "Williams",
+   "budget_max_m": 80,
+   "budget_currency": "GBP",
+   "target_team": "Arsenal"
+  }
+ },
+ {
+  "q": "Isak or Gyokeres, who's the better buy",
+  "expect": {
+   "request_kind": "named_players",
+   "named_players_include": "Gy"
+  }
+ },
+ {
+  "q": "get me an alternative to Isak, 60m, no one from newcastle",
+  "expect": {
+   "request_kind": "search",
+   "benchmark_player": "Isak",
+   "exclude_clubs_include": "Newcastle",
+   "budget_max_m": 60
+  }
+ },
+ {
+  "q": "right winger for spurs. not english, not over 27, not more than 45 mil",
+  "expect": {
+   "side": "right",
+   "exclude_nationalities_include": "England",
+   "max_age": 27,
+   "budget_max_m": 45,
+   "budget_currency": "EUR",
+   "target_team": "Tottenham"
+  }
+ },
+ {
+  "q": "cdm who can drop into centre back when needed, for bayern, 24-29",
+  "expect": {
+   "second_position_set": true,
+   "min_age": 24,
+   "max_age": 29,
+   "target_team": "Bayern"
+  }
+ },
+ {
+  "q": "top 3 left backs in the bundesliga",
+  "expect": {
+   "max_results": 3,
+   "side": "left",
+   "target_leagues": [
+    "bundesliga"
+   ]
+  }
+ },
+ {
+  "q": "a striker with double figures in goals who costs less than 25m",
+  "expect": {
+   "min_goals": 10,
+   "budget_max_m": 25
+  }
+ },
+ {
+  "q": "winger who gave 10 assists or more last year",
+  "expect": {
+   "min_assists": 10
+  }
+ },
+ {
+  "q": "we want to loan a young forward from a big club, for sunderland",
+  "expect": {
+   "cant_check_has": "loan",
+   "target_team": "Sunderland",
+   "experience": "prospect"
+  }
+ },
+ {
+  "q": "defender, dont care which position across the back, must be left footed and over 6 foot",
+  "expect": {
+   "foot": "left",
+   "min_height_cm": [
+    180,
+    186
+   ],
+   "position_family": "defender"
+  }
+ },
+ {
+  "q": "chelsea have enough wingers. find a proper holding midfielder, 23 max, 65m",
+  "expect": {
+   "position_family": "midfielder",
+   "max_age": 23,
+   "budget_max_m": 65,
+   "target_team": "Chelsea"
+  }
+ },
+ {
+  "q": "quiero un delantero centro alto para el Sevilla, menos de 15 millones",
+  "expect": {
+   "position_family": "forward",
+   "min_height_cm": [
+    180,
+    192
+   ],
+   "target_team": "Sevilla",
+   "budget_max_m": 15
+  }
+ },
+ {
+  "q": "bhai koi sasta left winger batao liverpool ke liye",
+  "expect": {
+   "side": "left",
+   "price_attitude": "value",
+   "target_team": "Liverpool"
+  }
+ },
+ {
+  "q": "a player from the saudi league or MLS to come back to europe, midfielder",
+  "expect": {
+   "cant_check_has": "saudi|mls",
+   "position_family": "midfielder"
+  }
+ },
+ {
+  "q": "cb pairing for Van Dijk next to him, right side, under 24",
+  "expect": {
+   "target_team": "Liverpool",
+   "max_age": 23,
+   "position": [
+    "centre-back",
+    "centre back",
+    "center-back",
+    "right-sided centre-back"
+   ]
+  }
+ },
+ {
+  "q": "signing on fee and wages must stay under 200k per week, attacking mid, 35 million euro",
+  "expect": {
+   "budget_max_m": 35,
+   "cant_check_has": "wage|200k|sign"
+  }
+ },
+ {
+  "q": "someone who can score AND create, any league apart from ligue 1, 50 to 70 million",
+  "expect": {
+   "target_leagues": [
+    "premier_league",
+    "la_liga",
+    "bundesliga",
+    "serie_a"
+   ],
+   "budget_max_m": 70
+  }
+ },
+ {
+  "q": "pls a rb thats better going forward than defending for dortmund, 20m euros",
+  "expect": {
+   "side": "right",
+   "role": "attacking_fullback",
+   "target_team": "Dortmund",
+   "budget_max_m": 20
+  }
+ },
+ {
+  "q": "u21 cm, scandinavian, half a million budget",
+  "expect": {
+   "max_age": [
+    20,
+    21
+   ],
+   "nationalities_include": "Norway",
+   "budget_max_m": 0.5
+  }
+ },
+ {
+  "prev": "a holding midfielder for Arsenal, 60m, under 26",
+  "q": "show me others",
+  "expect": {
+   "position_family": "midfielder",
+   "budget_max_m": 60,
+   "max_age": 25,
+   "target_team": "Arsenal"
+  }
+ },
+ {
+  "prev": "a holding midfielder for Arsenal, 60m, under 26",
+  "q": "what about Zubimendi?",
+  "expect": {
+   "request_kind": "named_players",
+   "named_players_include": "Zubimendi"
+  }
+ },
+ {
+  "prev": "a holding midfielder for Arsenal, 60m, under 26",
+  "q": "must be taller than 185 and not play in england",
+  "expect": {
+   "min_height_cm": [
+    185,
+    187
+   ],
+   "budget_max_m": 60,
+   "target_leagues": [
+    "la_liga",
+    "bundesliga",
+    "serie_a",
+    "ligue_1"
+   ]
+  }
+ }
+]

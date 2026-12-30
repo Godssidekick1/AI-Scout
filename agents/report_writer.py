@@ -151,10 +151,11 @@ async def write_reports(state: Dict) -> Dict:
             financial_viability=fin.value_for_money_score,
             injury_risk=char.injury_risk_score,
             overall_score=overall,
-            verdict=verdict(overall, char.injury_risk_score, fin.transfer_feasibility, fin.fee_chance),
+            verdict=verdict(overall, char.injury_risk_score, fin.transfer_feasibility, fin.fee_chance,
+                            cand.get("regular", True) or c.level == "squad" or c.experience == "prospect"),
             strengths=strengths(cand),
             weaknesses=weaknesses(cand, family),
-            risk_factors=list(cand.get("notes") or []) + form["notes"] + risks(char, fin, cand.get("age")),
+            risk_factors=not_regular(cand) + list(cand.get("notes") or []) + form["notes"] + risks(char, fin, cand.get("age")),
             similar_players=[p["name"] for p in engine.find_similar(cand, n=3, exclude_id=pid)],
             benchmark_comparison={benchmark["name"]: cosine_similarity(cand, benchmark)} if benchmark else {},
             key_stats={k: cand.get(k, 0) for k in KEY_STATS},
@@ -176,6 +177,8 @@ async def write_reports(state: Dict) -> Dict:
         ))
 
     reports.sort(key=lambda r: r.overall_score, reverse=True)
+    if c.max_results and c.request_kind == "search":        # "give me 5": the five best
+        reports = reports[:max(1, c.max_results)]
 
     summaries: Dict[str, str] = {}
     if reports and settings.has_gemini():
@@ -230,11 +233,19 @@ def fitness(injury_risk: float, age, decline_from: int = 32) -> float:
     return max(base, 0.0)
 
 
-def verdict(overall: float, injury_risk: float, feasibility: str, fee_chance: Optional[float] = None) -> str:
+def not_regular(cand: Dict) -> List[str]:
+    return [] if cand.get("regular", True) else ["Not a regular in either of the last two seasons: his per-90 numbers come "
+                                                 "from part-time minutes"]
+
+
+def verdict(overall: float, injury_risk: float, feasibility: str, fee_chance: Optional[float] = None,
+            regular: bool = True) -> str:
+    """GO needs all of: 70+, a sound injury record, a fee likely to fit, and minutes behind the numbers (David Brooks
+    was a GO on 1,191 minutes and 937 the year before). Backups and prospects are let off the last one."""
     if feasibility == "Over budget":
         return "NO-GO"
     affordable = fee_chance is None or fee_chance >= GO_CHANCE      # his likely fee, not his market value
-    if overall >= 70 and injury_risk < 5 and affordable:
+    if overall >= 70 and injury_risk < 5 and affordable and regular:
         return "GO"
     if overall >= 50:
         return "CAUTION"

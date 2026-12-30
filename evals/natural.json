@@ -1,0 +1,395 @@
+[
+ {
+  "q": "yo find me a goalie for chelsea, good with his feet, under 30",
+  "expect": {
+   "reply": "goalkeepers"
+  }
+ },
+ {
+  "q": "we need goals. thats it. 60 mil",
+  "expect": {
+   "budget_max_m": 60,
+   "position_family": "forward"
+  }
+ },
+ {
+  "q": "striker but NOT from the premier league, prices there are a joke, 50m",
+  "expect": {
+   "target_leagues": [
+    "la_liga",
+    "bundesliga",
+    "serie_a",
+    "ligue_1"
+   ],
+   "exclude_nationalities": [],
+   "budget_max_m": 50
+  }
+ },
+ {
+  "q": "anyone but Rashford, left winger for villa, 45m",
+  "expect": {
+   "exclude_players_include": "Rashford",
+   "side": "left",
+   "target_team": "Aston Villa",
+   "budget_max_m": 45
+  }
+ },
+ {
+  "q": "a left winger or a number 10 who can play both, creative, for Newcastle, 60m",
+  "expect": {
+   "must_play_both": true,
+   "second_position_set": true,
+   "budget_max_m": 60
+  }
+ },
+ {
+  "q": "striker who got 15+ league goals last season, under 27",
+  "expect": {
+   "min_goals": 15,
+   "max_age": 26
+  }
+ },
+ {
+  "q": "centre back who wins headers and is quick enough for a high line, not older than 26, for spurs, 40-55m",
+  "expect": {
+   "max_age": 26,
+   "budget_max_m": 55,
+   "budget_currency": "EUR",
+   "target_team": "Tottenham",
+   "budget_min_m": 40
+  }
+ },
+ {
+  "q": "can you get me someone like prime Busquets",
+  "expect": {
+   "benchmark_player": "Busquets",
+   "request_kind": "search"
+  }
+ },
+ {
+  "q": "we lost Rodri for the season, who can come in on loan in january",
+  "expect": {
+   "cant_check_has": "loan",
+   "target_team": "Manchester City",
+   "benchmark_player": "Rodri",
+   "beat_benchmark": false
+  }
+ },
+ {
+  "q": "is Cole Palmer worth 120m?",
+  "expect": {
+   "request_kind": "named_players",
+   "named_players_include": "Palmer",
+   "budget_max_m": 120
+  }
+ },
+ {
+  "q": "hello",
+  "expect": {
+   "reply": "Tell me who"
+  }
+ },
+ {
+  "q": "whats the weather in goa",
+  "expect": {
+   "reply": "Tell me who"
+  }
+ },
+ {
+  "q": "compare Saka and Raphinha",
+  "expect": {
+   "request_kind": "named_players",
+   "named_players_include": "Raphinha"
+  }
+ },
+ {
+  "q": "a winger from the championship or eredivisie, 20m",
+  "expect": {
+   "cant_check_has": "championship",
+   "budget_max_m": 20
+  }
+ },
+ {
+  "q": "wingers under 5 foot 8 with a low centre of gravity, tricky dribblers",
+  "expect": {
+   "max_height_cm": [
+    170,
+    174
+   ],
+   "min_height_cm": null
+  }
+ },
+ {
+  "q": "striker, wages cant go above 150k a week, transfer fee around 40m",
+  "expect": {
+   "budget_max_m": 40,
+   "cant_check_has": "wage|150k"
+  }
+ },
+ {
+  "q": "no brazilians no argentinians, need a midfielder who wont miss games for south america qualifiers",
+  "expect": {
+   "exclude_nationalities_include": "Brazil",
+   "position_family": "midfielder"
+  }
+ },
+ {
+  "q": "young cb, french preferably, playing regularly in ligue 1, budget thirty five million",
+  "expect": {
+   "nationalities_include": "France",
+   "budget_max_m": 35,
+   "max_age": 23,
+   "target_leagues": [
+    "ligue_1"
+   ]
+  }
+ },
+ {
+  "q": "im a palace fan, eze left, who replaces him? we have like 50m",
+  "expect": {
+   "budget_currency": "EUR",
+   "budget_max_m": 50,
+   "target_team": "Crystal Palace",
+   "benchmark_player": "Eze"
+  }
+ },
+ {
+  "q": "mujhe ek accha striker chahiye barcelona ke liye, budget 80 million",
+  "expect": {
+   "position_family": "forward",
+   "target_team": "Barcelona",
+   "budget_max_m": 80
+  }
+ },
+ {
+  "q": "necesito un lateral izquierdo para el Real Madrid, joven, menos de 40 millones",
+  "expect": {
+   "side": "left",
+   "position_family": "defender",
+   "target_team": "Real Madrid",
+   "budget_max_m": 40,
+   "max_age": 23
+  }
+ },
+ {
+  "q": "right sided centre back in a back 3, can carry the ball out, not a liability in the air",
+  "expect": {
+   "position": [
+    "centre-back",
+    "centre back",
+    "right-sided centre-back",
+    "center-back"
+   ]
+  }
+ },
+ {
+  "q": "a striker for a team that gets no service, must create his own chances and work off scraps",
+  "expect": {
+   "position_family": "forward"
+  }
+ },
+ {
+  "q": "we play deep and counter, need a rapid winger to run in behind, 30m for bournemouth",
+  "expect": {
+   "target_team": "Bournemouth",
+   "budget_max_m": 30
+  }
+ },
+ {
+  "q": "holding mid with legs, kante type, breaks up play, 25 to 28",
+  "expect": {
+   "min_age": 25,
+   "max_age": 28,
+   "benchmark_player": "Kant"
+  }
+ },
+ {
+  "q": "someone to partner Saliba, 60m",
+  "expect": {
+   "target_team": "Arsenal",
+   "position": [
+    "centre-back",
+    "centre back"
+   ],
+   "budget_max_m": 60
+  }
+ },
+ {
+  "q": "we are getting relegated if we dont score, everton, need a striker who can start in january, 35m no more",
+  "expect": {
+   "budget_currency": "EUR",
+   "budget_max_m": 35,
+   "target_team": "Everton"
+  }
+ },
+ {
+  "q": "best value attacking midfielder under 23 outside england",
+  "expect": {
+   "max_age": 22,
+   "exclude_nationalities": [],
+   "price_attitude": "value",
+   "target_leagues": [
+    "la_liga",
+    "bundesliga",
+    "serie_a",
+    "ligue_1"
+   ]
+  }
+ },
+ {
+  "q": "replace Trent at liverpool",
+  "expect": {
+   "target_team": "Liverpool",
+   "benchmark_player": "Alexander",
+   "side": "right"
+  }
+ },
+ {
+  "q": "a utility player who can cover both full back spots, cheap",
+  "expect": {
+   "must_play_both": true,
+   "price_attitude": "value"
+  }
+ },
+ {
+  "q": "premier league winger, not from the big six, 40 to 60 million",
+  "expect": {
+   "exclude_clubs_include": "Chelsea",
+   "target_leagues": [
+    "premier_league"
+   ],
+   "budget_max_m": 60,
+   "budget_currency": "EUR",
+   "budget_min_m": 40
+  }
+ },
+ {
+  "q": "striker who isnt injury prone and isnt a diva, 70m, man united",
+  "expect": {
+   "durability": "durable",
+   "cant_check": [],
+   "target_team": "Manchester United"
+  }
+ },
+ {
+  "q": "a penalty box killer, doesnt need to touch the ball much, just scores",
+  "expect": {
+   "role": "poacher",
+   "position_family": "forward"
+  }
+ },
+ {
+  "q": "200 million, whoever is the best player in the world right now for madrid",
+  "expect": {
+   "level": "world_class",
+   "target_team": "Real Madrid",
+   "budget_max_m": 200
+  }
+ },
+ {
+  "q": "a midfielder that scores 10 a season from deep, like lampard",
+  "expect": {
+   "min_goals": 10,
+   "benchmark_player": "Lampard",
+   "position_family": "midfielder"
+  }
+ },
+ {
+  "q": "give me 5 strikers under 40 million who are better than Jackson",
+  "expect": {
+   "max_results": 5,
+   "budget_max_m": 40,
+   "beat_benchmark": true
+  }
+ },
+ {
+  "q": "a lefty rw to cut in, like prime robben, 23 to 27, budget half of 120m",
+  "expect": {
+   "foot": "left",
+   "side": "right",
+   "min_age": 23,
+   "max_age": 27,
+   "budget_max_m": 60
+  }
+ },
+ {
+  "q": "striker 60k budget",
+  "expect": {
+   "budget_max_m": [
+    0.05,
+    0.07
+   ]
+  }
+ },
+ {
+  "q": "asdkjh qwe",
+  "expect": {
+   "reply": "Tell me who"
+  }
+ },
+ {
+  "q": "no defenders. i want a pressing monster in midfield for klopp ball. 45 mill quid",
+  "expect": {
+   "position_family": "midfielder",
+   "budget_currency": "GBP",
+   "budget_max_m": 45,
+   "tactical_system_has": "klopp"
+  }
+ },
+ {
+  "prev": "a left winger for Aston Villa, 70m, established",
+  "q": "cheaper, and no one from barcelona",
+  "expect": {
+   "exclude_clubs_include": "Barcelona",
+   "budget_max_m": [
+    40,
+    55
+   ],
+   "target_team": "Aston Villa"
+  }
+ },
+ {
+  "prev": "a left winger for Aston Villa, 70m, established",
+  "q": "what about raising the budget to 100m",
+  "expect": {
+   "budget_max_m": 100,
+   "target_team": "Aston Villa",
+   "side": "left"
+  }
+ },
+ {
+  "prev": "a left winger for Aston Villa, 70m, established",
+  "q": "forget wingers, what about a striker instead",
+  "expect": {
+   "position": [
+    "striker"
+   ],
+   "role": [
+    "poacher",
+    "complete_forward",
+    "target_forward",
+    "pressing_forward"
+   ],
+   "budget_max_m": 70
+  }
+ },
+ {
+  "prev": "a striker for Chelsea under 25, 60m",
+  "q": "age doesnt matter actually",
+  "expect": {
+   "max_age": null,
+   "budget_max_m": 60
+  }
+ },
+ {
+  "prev": "a striker for Chelsea under 25, 60m",
+  "q": "ones with more goals please",
+  "expect": {
+   "min_goals": null,
+   "max_age": 24,
+   "position": [
+    "striker"
+   ]
+  }
+ }
+]

@@ -23,6 +23,9 @@ MIN_HISTORY_MINUTES = 90  # rows below this are dropped as noise
 PENALTY_XG = 0.76         # Understat's xG for a penalty
 
 
+FULL_SEASON_MINUTES = 38 * 90
+
+
 def per90(total, minutes):
     return np.where(minutes > 0, total / np.maximum(minutes, 1) * 90, 0.0)
 
@@ -47,14 +50,17 @@ def player_seasons(us: pd.DataFrame, tm_players: Optional[pd.DataFrame] = None,
     agg = {"name": "first", "team": "first", "league": "first", "understat_position": "first",
            "minutes": "sum", "games": "sum", "goals": "sum", "assists": "sum", **{m: "sum" for m in METRICS}}
     agg.update({c: "sum" for c in ("xG", "npg") if c in us})
-    agg["season_share"] = "min"
+    us["minutes_pace"] = us["minutes"] / us["season_share"]      # his minutes over a full season at this rate
+    agg["minutes_pace"] = "sum"
     ps = us.groupby(["us_id", "season"], as_index=False).agg(agg)
+    # A mid-season move between leagues mixes a complete copy with a part-season one: each spell counts at its
+    # own share. (Taking the lower share gave Mikautadze 5,667 "minutes" for a year at Lyon and Villarreal.)
+    ps["season_share"] = np.where(ps["minutes_pace"] > 0, ps["minutes"] / np.maximum(ps["minutes_pace"], 1e-9), 1.0)
+    ps["minutes_pace"] = np.minimum(ps["minutes_pace"], np.maximum(ps["minutes"], FULL_SEASON_MINUTES))
     # Penalties taken: Understat gives every penalty 0.76 xG and leaves it out of npxG.
     # Builds made before xG was kept have no penalty data (NaN).
     ps["pens"] = (np.round(np.maximum(ps["xG"] - ps["npxG"], 0) / PENALTY_XG) if "xG" in ps else np.nan)
     ps = ps.join(team_tot, on=["team", "league", "season"])
-
-    ps["minutes_pace"] = ps["minutes"] / ps["season_share"]      # his minutes over a full season at this rate
 
     matches = np.maximum(ps["team_minutes"].to_numpy(float) / 990, 1.0)   # 11 players x 90 minutes a match
     for m in METRICS:

@@ -31,7 +31,7 @@ FEATURE_SCALES: Dict[str, float] = {
 }
 
 SYSTEM_PROFILES: Dict[str, Dict[str, float]] = {
-    # Progressive, technical, pressing from the front
+    # Progressive, technical, pressing from the front; also Klopp-style and high-pressing sides
     "slot": {"xGChain_p90": 3, "xA_p90": 2, "key_passes_p90": 2, "xG_p90": 2,
              "ea_dribbling": 1, "ea_pace": 1, "ea_physical": 1},
     # Possession: build-up involvement and chance creation over shooting volume
@@ -43,7 +43,7 @@ SYSTEM_PROFILES: Dict[str, Dict[str, float]] = {
     # Xabi Alonso: possession through a back three, wing-backs and quick combinations
     "alonso": {"xGBuildup_p90": 3, "xGChain_p90": 3, "xA_p90": 2, "key_passes_p90": 2, "npxG_p90": 1,
                "ea_passing": 2, "ea_dribbling": 1},
-    # Intensity, directness, end product
+    # Intensity, directness, end product; also counter-attacking and direct sides
     "conte": {"npxG_p90": 3, "shots_p90": 2, "xGChain_p90": 2,
               "ea_physical": 2, "ea_pace": 2, "ea_defending": 1},
     "general": {"xGChain_p90": 2, "xG_p90": 2, "xA_p90": 2, "key_passes_p90": 1,
@@ -55,7 +55,8 @@ _SYSTEM_KEYWORDS = [
     ("guardiola", ("guardiola", "pep", "possession", "city")),
     ("arteta", ("arteta", "arsenal")),
     ("alonso", ("alonso", "xabi", "leverkusen")),
-    ("conte", ("conte", "3-5-2", "3-4-3")),
+    ("conte", ("conte", "3-5-2", "3-4-3", "counter", "transition", "direct", "long ball", "long-ball")),
+    ("slot", ("klopp", "gegenpress", "press")),
 ]
 
 # Overall statistical quality by position family

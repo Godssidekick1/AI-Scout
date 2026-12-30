@@ -32,7 +32,7 @@ Three ideas to land in any answer:
   scoring are fixed steps, so they are cheap, fast and testable.
 - **Measured, not hoped.** The forecast model beat baselines in a rolling backtest (15.8% lower error
   than "same as last season"; 21% for players who changed club). The pipeline has evals for parsing,
-  hallucination (acceptance rate) and brief obedience, and 168 offline tests.
+  hallucination (acceptance rate) and brief obedience, and 223 offline tests.
 
 ---
 
@@ -153,9 +153,10 @@ prints it as a Mermaid diagram.
 | File | What to say |
 |---|---|
 | `scout_workflow.py` | Builds the graph in ~15 lines. `arun_scout` (one result) and `astream_scout` (events as they happen, using LangGraph stream modes `tasks`, `custom`, `values`). |
-| `request_parser.py` | Structured Gemini call into `SearchConstraints`. The prompt tells it to read wording and tone, never invent ages, give the budget as written. `to_euros` converts in code. Normalises inverted ages; "world class" with no price word becomes quality first. `fallback_parse`: regex rules for everything, including the level/experience/price vocabulary, when there is no key. |
-| `player_finder.py` | The agent loop (`run_agent`), its tools, the prompt and the deterministic `baseline_search`. Tools: `find_role_candidates` (model role search with `min_level`, ages, budget, leagues; filtered to the brief's real positions), `project_player`, `search_league_players`, `get_player_stats`, `get_market_profile`, `submit_candidates`. `forecast_help(c)` builds the instructions from the brief (value vs quality first, level, defenders, experience). `tool_json` makes strictly valid JSON (no NaN). `add_calibre` / `rank_for_level` filter and rank by level. |
-| `verifier.py` | The gate. Order: exists in data -> minutes -> broad position -> league -> age known and within min/max -> not already at the club -> value within budget -> projection and role scores attached -> **level floor** -> **starts at the asked position in 30%+ of recent starts** -> **proven means 1500+ minutes**. Also shows the current club when the stats are from an older season. `route_after_verify` is the loop. |
+| `request_parser.py` | Structured Gemini call into `SearchConstraints`. The prompt tells it to read wording and tone, never invent ages, give the budget as written. `to_euros` converts in code. Normalises inverted ages; "world class" with no price word becomes quality first. `as_written` undoes what the model invents (pounds with no £ sign, an age limit for "young"). "hello" gets a reply, not a search. |
+| `brief_rules.py` | The keyword reader, used with no key or when every free model is out of quota. Reads each message on its own and lays a follow-up over the earlier brief. The page says when it was used. |
+| `player_finder.py` | The agent loop (`run_agent`), its tools, the prompt and the deterministic `baseline_search`. Tools: `find_role_candidates` (model role search with `min_level`, ages, budget, leagues; filtered to the brief's real positions), `project_player`, `search_league_players`, `get_player_stats`, `get_market_profile`, `submit_candidates`. The model's own top names are added to the agent's list (`model_picks`), because the agent only sees what it happens to look up. `forecast_help(c)` builds the instructions from the brief (value vs quality first, level, defenders, experience). `tool_json` makes strictly valid JSON (no NaN). `add_calibre` / `rank_for_level` filter and rank by level. |
+| `verifier.py` | The gate. Order: exists in data -> minutes -> broad position -> league -> age known and within min/max -> not already at the club -> value within budget -> projection and role scores attached -> **level floor** -> **starts at the asked position in 30%+ of recent starts** -> **proven means 1500+ minutes** -> everything the brief rules out or requires (`analysis/brief_limits.py`) -> **the buying club's bar**. Also shows the current club when the stats are from an older season. `route_after_verify` is the loop. |
 | `background_checker.py` | Per player, concurrently: injury history, news search, cheap-model character read. Logs "left at the default" when injury data is missing, instead of pretending. |
 | `financial_analyst.py` | Value for money (attacking output per €1M, adjusted for age and contract, squashed to 0-100), feasibility (Easy / Moderate / Tight / Over budget). |
 | `report_writer.py` | Scoring with `WEIGHT_SETS` by price attitude, `defender_fit` from role scores, `fitness` with age decline, verdicts, risks (including age), one batched summary call. Saves the weights used in each report so the page shows the real split. |
@@ -163,7 +164,7 @@ prints it as a Mermaid diagram.
 ### core/ (plumbing every node shares)
 | File | What to say |
 |---|---|
-| `llm.py` | The only way to call Gemini: one client per (model, temperature), `with_structured_output` bound to pydantic schemas, retries with exponential backoff and jitter, a client-side rate limiter (12 a minute), honouring Gemini's "retry in N s", a response cache keyed by a hash of model + schema + messages, and token/latency/cost accounting. (Falling back to other Gemini models exists only in the offline brief reader, `forecast/brief.py`.) |
+| `llm.py` | The only way to call Gemini: one client per (model, temperature), `with_structured_output` bound to pydantic schemas, retries with exponential backoff and jitter, a client-side rate limiter (12 a minute), honouring Gemini's "retry in N s", a response cache keyed by a hash of model + schema + messages, and token/latency/cost accounting. When a model is overloaded or out of its daily quota, `structured` hands over to the next free one (`model_chain`), rests the failed one, and stops after 75 s so the caller can fall back. |
 | `context.py` | Per-run services in a **ContextVar**: data sources, a concurrency semaphore (5) and a memo so one player's Transfermarkt profile is fetched once per run even when three nodes ask at the same moment. Also loads the forecast service once. |
 | `tracing.py` | Dependency-free tracing: wall time per node, every LLM call (tokens, cost, cache hit), tool calls, outbound requests. `emit()` sends custom events into the stream (agent tool calls, verify results) for the live panel. |
 
@@ -178,7 +179,8 @@ prints it as a Mermaid diagram.
 ### analysis/
 | File | What to say |
 |---|---|
-| `calibre.py` | **New.** Level 0-100 = 50% club strength (Elo between 1450 and 1740), 35% market value lifted for age (+35% a year past 27, log scale, €80M+ is full), 15% minutes. Floors: starter 35, top club 58, world class 77. Dias 94, van Dijk 96, Kempf 32, Bell 24. |
+| `calibre.py` | **New.** Level 0-100 = 50% club strength (Elo between 1450 and 1740), 35% market value lifted for age (+35% a year past 27, log scale, €80M+ is full), 15% minutes. Floors: starter 35, top club 58, world class 77. Dias 94, van Dijk 96, Kempf 32, Bell 24. `club_bar`: what the buying club's regular signings look like, from 689 paid moves since 2017: 24 for a weak side, 51 for Barcelona. |
+| `brief_limits.py` | **New.** The hard limits a brief can state: sides and second positions, players, clubs and countries ruled out, goals, height, price range. The finder's filter and the verifier use the same functions, so they can't disagree. `brief_notes` tells the user what couldn't be checked. |
 | `club_style.py` | **New.** The buying club's style from its team totals, as league z-scores: possession (0.6 build-up share + 0.4 dominance; the blend stops a side with little of the ball looking patient), chance quality, assisted share. Turns into tactical-fit weights and a centre-back's ball-playing share; also told to the agent and the summary writer. |
 | `standing.py` | **New.** His standing at his club over two seasons: rank for xG + xA (talisman = top 2, key player = top 4) and "established" (a regular season, or 2,400 minutes over two). A short last season after a regular one counts the season before. |
 | `tactical_fit.py` | Weighted feature profiles per tactical system (slot, guardiola, arteta, **alonso**, conte, general) with coverage reported. For defenders the report writer uses role scores instead. |
@@ -234,9 +236,9 @@ prints it as a Mermaid diagram.
 |---|---|
 | `evals/run_evals.py` | Parse suite (16 golden queries, one a prompt injection) and pipeline suite (schema_valid, unique_rate, constraint_pass, acceptance_rate, latency, tokens, cost), optional LLM-as-judge. |
 | `evals/brief_eval.py` | Hand-written briefs (43 now; 40 at the last recorded run): **reading** failures (misunderstood) vs **results** failures (broke the brief as read). Last report: 38 of 40 fully correct; reading 178/178; results 159/161. |
-| `evals/vocabulary_eval.py` + `vocabulary.json` | 65 briefs in a manager's own words (typos, slang, negation, "the 10 of the club", an injection) and the fields each must produce, run through the real parser: 64/65 fully right. |
+| `evals/vocabulary_eval.py` + `vocabulary.json` | 66 briefs in a manager's own words and the fields each must produce, run through the real parser: 65/66 fully right. `--set natural` (45 messier ones: exclusions, follow-ups, Hindi, "hello"): 45/45. `--set natural_holdout` (25, answers written first): 24/25. (Gemini scores from 30 December, before the last few schema fields; rerun when the quota resets.) `--rules` scores the keyword reader. |
 | `evals/hidden_gem_backtest.py` | Refits as of past seasons and checks whether the model's picks broke out, against "last season's best" and "most expensive". |
-| `tests/` | 168 offline tests (fake Gemini, fictional fixtures, synthetic leagues). `test_live_fixes.py` holds a regression test for every live bug in section 10. CI runs them on every push. |
+| `tests/` | 223 offline tests (fake Gemini, fictional fixtures, synthetic leagues). `test_live_fixes.py` holds a regression test for every live bug in section 10. CI runs them on every push. |
 
 ---
 
@@ -373,7 +375,7 @@ overall = tactical * w_t + output * w_o + form * w_form + level * w_l + characte
   domestic games he was in the matchday squad for over two seasons, plus his longest absence, from the
   Transfermarkt open dataset's lineups; plus Fantasy Premier League's current status (injured, doubtful,
   with the club's news) for Premier League players. Saka 2024-25: 25 of 39 squads, 13-game absence.
-- **Verdict**: GO at 70+ with low injury risk, CAUTION at 50+, NO-GO below 50 or over budget.
+- **Verdict**: GO at 70+ with low injury risk, a likely fee inside the budget and a regular's minutes (1,500 last season or 2,400 over two), CAUTION at 50+, NO-GO below 50 or over budget.
 - The budget is always a hard cap in the verifier; "value for money" is only how cheap a player is
   inside it. That distinction is the fix for the cheap-veterans bug.
 - The LLM writes prose only about the scores it is handed.
@@ -546,6 +548,25 @@ Tell these in STAR form (situation, task, action, result). Each has a regression
 - **Limit:** only clubs that sold are in the data. Whether a club would sell at all is unknown, which is why
   the bar is two in three (a judgement call, not a fitted number).
 
+### 17. A dry run in plain language: 70 briefs nobody had tried
+- **What I did:** wrote 45 briefs the way people type ("yo find me a goalie", "striker 60k budget", a brief in
+  Hindi, "cheaper, and no one from barcelona"), ran them, and read the answers as a scout would.
+- **Silent drops were the main bug.** The tool ignored what it had no field for: players and clubs ruled out,
+  goal counts, a second position, wages, loans. It now applies them, or says it can't check them.
+- **It searched when it shouldn't.** "hello" ran a three-minute search. "Is Palmer worth 120m?" returned other
+  players. Now one gets a reply and the other gets a report on Palmer.
+- **Weak names for big clubs.** Barcelona, EUR 80M, got squad strikers and no Harry Kane, though the model ranked
+  Kane first. Fixes: the club bar, and the model's own top names checked next to the agent's.
+- **A bug of my own.** Players who changed league mid-season had their minutes scaled by the wrong league, so
+  Rabiot "played" 6,398 minutes (62 player-seasons affected). Now each spell counts at its own share, no total
+  passes 3,420, and the backtest accuracy didn't move.
+- **Running out of quota.** My testing used up the free Gemini quota, and one search then took eight minutes: three slow
+  tries on each of four models. Now one try each, then the next model, then the keyword rules.
+- **The keyword rules were poor:** 21/66, 14/45 and 3/25 briefs right. After a rewrite against the first two sets:
+  66/66, 45/45, and **13/25 on the set I hadn't looked at**. That 13/25 is the honest number. I then fixed the bugs it
+  showed (24/25 now), so it no longer counts as unseen for the rules.
+- **Lesson:** a perfect score on briefs you wrote rules for says little. Keep a set you don't look at.
+
 ---
 
 ## 11. Architectural decisions and trade-offs
@@ -570,7 +591,7 @@ Tell these in STAR form (situation, task, action, result). Each has a regression
 
 ## 12. Testing and evals
 
-- **168 offline tests**, no keys: fictional Understat fixtures, a fake Transfermarkt, fake Gemini,
+- **223 offline tests**, no keys: fictional Understat fixtures, a fake Transfermarkt, fake Gemini,
   synthetic leagues with known true parameters. CI on every push (`.github/workflows/ci.yml`).
 - Highlights:
   - A made-up name is rejected and the finder retries with that feedback; the loop stops at the cap.
@@ -692,6 +713,8 @@ Say each in about 30 seconds.
 - **Scoring**: three hand-set weight sets; value for money still attacking-only.
 - **Speed**: about 50 s a search now, most of it Gemini (the agent's turns, the news reads). Next:
   batch the news reads into one call, and stream progress per player.
+- **Free quota**: a few searches a day use up the best Gemini model. After that weaker models, then keyword rules, read the brief.
+- **Can't check at all**: goalkeepers, wages, loan deals, leagues outside the big five. The page says so.
 - **Hosting**: depends on my PC being on.
 - **Next**: fit the calibre floors and weights from data; defensive value for money; pressing and
   defensive style for club profiles (needs defensive data for every league); event data for expected threat; leagues beyond the big five once something can verify

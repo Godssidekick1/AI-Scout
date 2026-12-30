@@ -2,7 +2,7 @@
 Scout Workflow (LangGraph)
 ==========================
 
-    request_parser
+    request_parser --- nothing to search ("hello", goalkeepers) ---> END with a plain reply
          |
     player_finder  <-------------+   agent: Gemini + data tools
          |                       |
@@ -29,6 +29,7 @@ from agents.financial_analyst import analyze_finances
 from agents.player_finder import find_players
 from agents.report_writer import write_reports
 from agents.request_parser import parse_request
+from analysis.brief_limits import brief_notes
 from agents.verifier import route_after_verify, verify_candidates
 from core.context import start_context
 from core.tracing import start_trace
@@ -47,7 +48,8 @@ def build_scout_workflow():
     g.add_node("report_writer", write_reports)
 
     g.add_edge(START, "request_parser")
-    g.add_edge("request_parser", "player_finder")
+    g.add_conditional_edges("request_parser", lambda s: END if s.get("reply") else "player_finder",
+                            ["player_finder", END])
     g.add_edge("player_finder", "verifier")
     g.add_conditional_edges("verifier", route_after_verify,
                             ["player_finder", "background_checker", "financial_analyst"])
@@ -61,6 +63,8 @@ def _result(final: Dict, trace, ctx) -> Dict:
     logger.info("Workflow complete: %d reports", len(reports))
     return {
         "constraints": final.get("constraints", {}),
+        "reply": final.get("reply", ""),
+        "notes": brief_notes(final.get("constraints", {})) if not final.get("reply") else [],
         "club_style": final.get("club_style"),
         "reports": reports,
         "candidates_verified": len(final.get("candidates", [])),

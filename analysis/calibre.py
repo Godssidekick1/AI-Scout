@@ -29,6 +29,30 @@ FULL_SEASON_MINUTES = 2700.0
 # Minimum calibre for each level a brief can ask for (SearchConstraints.level).
 LEVEL_FLOOR = {"any": 0.0, "squad": 0.0, "starter": 35.0, "top_club": 58.0, "world_class": 77.0}
 
+# "A striker for Barcelona" already says how good he must be. From 689 paid moves since 2017 where he became a
+# regular at the new club: the calibre that four in five of them had on arrival rises almost straight with the
+# buying club's Elo (24 at 1450 and below, 34 at 1575, 38 at 1625, 45 at 1725, 51 at 1780).
+CLUB_BAR_LOW, CLUB_BAR_HIGH = (1450.0, 24.0), (1780.0, 51.0)
+
+
+def club_bar(elo: Optional[float]) -> float:
+    """The calibre a signing needs to be a likely regular at a club of this strength."""
+    if elo is None or elo != elo:
+        return 0.0
+    (e0, c0), (e1, c1) = CLUB_BAR_LOW, CLUB_BAR_HIGH
+    return round(c0 + (c1 - c0) * min(max((float(elo) - e0) / (e1 - e0), 0.0), 1.0), 1)
+
+
+def brief_bar(service, c) -> float:
+    """The buying club's bar for this brief, or 0 when it doesn't apply: no club named, a level above it asked,
+    or a backup, a prospect or a bargain wanted."""
+    if (service is None or not c.target_team or c.request_kind != "search" or c.level not in ("any", "starter")
+            or c.experience == "prospect" or c.price_attitude == "value"):
+        return 0.0
+    row = service._team_row(c.target_team)
+    return club_bar(row["elo"]) if row is not None else 0.0
+
+
 LEVEL_LABEL = {"squad": "squad player", "starter": "regular starter", "top_club": "top-club level",
                "world_class": "world class"}
 

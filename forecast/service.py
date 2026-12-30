@@ -299,6 +299,7 @@ class ForecastService:
                    target: Optional[np.ndarray] = None, sub_positions: Optional[Iterable[str]] = None,
                    exclude_teams: Iterable[str] = (), min_position_share: float = 0.5,
                    also_positions: Optional[Iterable[str]] = None, min_also_share: float = 0.1,
+                   min_main_share: float = 0.25,
                    experience: Optional[Tuple[Iterable[str], int]] = None,
                    penalty_taker: bool = False, style_match: bool = False,
                    min_pass_pct: Optional[float] = None, age_on: Optional[date] = None) -> pd.DataFrame:
@@ -310,7 +311,7 @@ class ForecastService:
                             `min_position_share` of his starts over the last two seasons were there
                             (lineup data), else if his Transfermarkt main position is one of them.
         also_positions      positions he must ALSO play: at least `min_also_share` of his recent starts
-                            there, a quarter at `sub_positions`, and half across the two together.
+                            there, `min_main_share` at `sub_positions`, and `min_position_share` across the two together.
                             Not checkable without lineup data (then only `sub_positions` applies).
         experience          (leagues, minutes): at least that many career minutes in one of the leagues.
         penalty_taker       took 2+ penalties over the last two seasons.
@@ -357,7 +358,7 @@ class ForecastService:
             share = self.position_share(cur["us_id"], main | also)
             ok = share >= min_position_share
             if also:
-                ok &= ((self.position_share(cur["us_id"], main) >= 0.25)
+                ok &= ((self.position_share(cur["us_id"], main) >= min_main_share)
                        & (self.position_share(cur["us_id"], also) >= min_also_share))
             sub = cur["tm_sub_position"] if "tm_sub_position" in cur else pd.Series(None, index=cur.index)
             by_main = sub.isna() | sub.isin(main)

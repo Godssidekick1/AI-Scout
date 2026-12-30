@@ -21,10 +21,36 @@ RoleKey = Literal["poacher", "complete_forward", "inside_forward", "creative_win
 class SearchConstraints(BaseModel):
     """Structured version of the user's scouting request."""
 
-    position: str = Field(description="Playing role wanted, e.g. 'inverted winger', 'box-to-box midfielder', 'right-back'.")
-    tactical_system: Optional[str] = Field(default=None, description="Coach or system named, e.g. 'Arne Slot 4-3-3', 'Guardiola possession'. Null if none.")
+    request_kind: Literal["search", "named_players", "not_scouting"] = Field(
+        default="search", description="search: find players for a brief, including vague ones ('we need goals', "
+        "'who should Arsenal sign?'), a replacement ('replace Trent'), a partner, 'someone like Rodri', or "
+        "'alternatives to Isak'. named_players: the request asks about specific named players themselves, not for new "
+        "names: 'is Palmer worth 120m?', 'compare Saka and Raphinha', 'should we buy Isak or Gyokeres?', 'what do "
+        "you make of Rashford for Villa?'. not_scouting: nothing to do with finding or judging a footballer: a "
+        "greeting, small talk, weather, homework, random letters.")
+    named_players: List[str] = Field(default_factory=list, description="Only for named_players: the full names of the "
+                                     "players asked about ('Saka' -> 'Bukayo Saka').")
+    position: str = Field(description="Playing role wanted, e.g. 'inverted winger', 'box-to-box midfielder', 'right-back'. "
+                          "Keep a side if one is named: 'left winger', 'left-back'. For named_players, their own "
+                          "position. A right-sided or left-sided centre-back is a 'centre-back', not a "
+                          "full-back. A position, not a style: 'striker', never 'poacher'. 'any' if the request "
+                          "names or implies none.")
+    second_position: Optional[str] = Field(default=None, description="A second position the request names: 'a left "
+                                           "winger or a number 10' -> position 'left winger', second 'attacking "
+                                           "midfielder'; 'both full-back spots' -> 'left-back' and 'right-back'. Null "
+                                           "if only one is named.")
+    must_play_both: bool = Field(default=False, description="True when one player must be able to play both positions "
+                                 "('can play both', 'covers both full-back spots'); false for 'X or Y'.")
+    tactical_system: Optional[str] = Field(default=None, description="Coach, system or team style named, e.g. 'Arne Slot 4-3-3', "
+                                          "'Guardiola possession', 'deep block and counter-attack', 'high press', 'long "
+                                          "ball'. Null if none.")
     budget_max_m: Optional[float] = Field(default=None, description="Maximum transfer fee in millions, exactly as the "
-                                          "user wrote it, in budget_currency; do not convert. Null if not stated.")
+                                          "user wrote it, in budget_currency; do not convert currencies. In MILLIONS: '60k' is "
+                                          "0.06, 'half a million' 0.5, '1.2 billion' 1200. The top of a range "
+                                          "('40 to 60m' is 60). A price asked about counts: 'is Palmer worth 120m?' is 120. "
+                                          "Never a wage. Null if not stated.")
+    budget_min_m: Optional[float] = Field(default=None, description="The bottom of a price range, in millions: '40 to "
+                                          "60m' is 40. Only when the request gives a range or a minimum. Null otherwise.")
     budget_currency: Literal["EUR", "GBP", "USD"] = Field(default="EUR", description="Currency the budget was written "
                                                           "in: euros/€ EUR, pounds/£/quid GBP, dollars/$ USD. "
                                                           "Only from a symbol or word the request writes; a bare "
@@ -33,14 +59,40 @@ class SearchConstraints(BaseModel):
     min_age: Optional[int] = Field(default=None, description="Minimum age in years ('over 28' means 29, '28 or older' "
                                    "means 28). Null if not stated.")
     max_age: Optional[int] = Field(default=None, description="Maximum age in years ('under 25' means 24). Null if not stated.")
-    benchmark_player: Optional[str] = Field(default=None, description="A reference player the user compares to ('like Salah'). Null if none.")
+    benchmark_player: Optional[str] = Field(default=None, description="A reference player the user compares to ('like Salah') or wants to replace ('Eze left, who replaces him?'). Null if none.")
+    beat_benchmark: bool = Field(default=False, description="True when he must be BETTER than benchmark_player: "
+                                 "'better than Jackson', 'an upgrade on Jackson'. False for 'like' or 'replace'.")
     key_attributes: List[str] = Field(default_factory=list, description="Qualities the user emphasises, e.g. 'pressing', 'pace'.")
     target_leagues: List[LeagueKey] = Field(default_factory=list, description="Leagues to search; empty means all five.")
+    exclude_players: List[str] = Field(default_factory=list, description="Players ruled out: 'anyone but Rashford', "
+                                       "'not Isak'.")
+    exclude_clubs: List[str] = Field(default_factory=list, description="Clubs he must not come from: 'no one from "
+                                     "Barcelona', 'not a rival'. Spell a group out: 'not from the big six' -> Arsenal, "
+                                     "Chelsea, Liverpool, Manchester City, Manchester United, Tottenham.")
+    exclude_nationalities: List[str] = Field(default_factory=list, description="Countries he must not be from, in "
+                                             "English: 'no Brazilians' -> Brazil; 'won't leave for AFCON' -> the main "
+                                             "African football countries. Only about the player: 'outside England' "
+                                             "or 'not from the Premier League' is where he plays (target_leagues).")
+    min_goals: Optional[int] = Field(default=None, description="League goals a season, only if a number is stated: "
+                                     "'15+ goals', 'scores 20 a season', 'double figures' (10). '30 goals over two "
+                                     "seasons' is 15. Null for 'scores goals' or 'prolific'.")
+    min_assists: Optional[int] = Field(default=None, description="League assists a season, only if a number is stated.")
+    max_results: Optional[int] = Field(default=None, description="How many players the request asks for ('give me 5', "
+                                       "'top 3', 'just one name' -> 1). Null if not stated.")
+    cant_check: List[str] = Field(
+        default_factory=list, description="Parts of the request that football data can't answer, each in 2 to 6 of the "
+        "user's own words: wages ('wages under 150k a week'), a loan deal, leagues other than the five supported "
+        "('the Championship'), languages, height of defensive line, taking set pieces. NOT here: anything another "
+        "field holds, or pace, dribbling, passing, pressing, aerials, finishing, injuries, character, contract, "
+        "price, form, youth, potential, or how the team plays.")
+    read_by_rules: bool = Field(default=False, description="Leave false (filled in by code).")
+    position_assumed: bool = Field(default=False, description="Leave false (filled in by code).")
     min_minutes: int = Field(default=600, description="Minimum league minutes this season for a reliable sample.")
     role: Optional[RoleKey] = Field(default=None, description="Closest role profile to what the user wants, e.g. a "
                                     "John Stones replacement is ball_playing_cb, a 'fox in the box' is poacher.")
     target_team: Optional[str] = Field(default=None, description="The club the player would join, if stated "
-                                       "('for Man City'). Null if not stated.")
+                                       "('for Man City'). Also the club of a player he replaces or partners ('someone "
+                                       "to partner Saliba' -> Arsenal). Null if not stated.")
     level: Literal["any", "squad", "starter", "top_club", "world_class"] = Field(
         default="any", description="The calibre the request asks for, read from its wording and tone, not only "
         "exact words. world_class: world class, elite, best in the world, top-tier, marquee, statement or "
@@ -84,11 +136,15 @@ class SearchConstraints(BaseModel):
         default=None, description="Minimum height in cm if stated or clearly implied: '6ft' or '6 foot' 183, "
         "'6ft 2' 188, 'tall', 'big', 'imposing', 'a giant', 'physically dominant in the air', 'aerial "
         "presence', 'a target man with height' 186. Null otherwise.")
+    max_height_cm: Optional[int] = Field(default=None, description="Maximum height in cm if stated: 'under 5 foot 8' "
+                                         "173, 'small', 'low centre of gravity' leave null.")
     nationalities: List[str] = Field(
         default_factory=list, description="Countries the player must be from, in English, if stated: "
         "'English' -> England, 'a Brazilian' -> Brazil, 'South American' -> Argentina, Brazil, Uruguay, "
         "Colombia, Chile, Ecuador, Paraguay, Peru, Venezuela, Bolivia. 'Homegrown' for an English club means "
         "England, Wales, Scotland, Northern Ireland, Republic of Ireland. Empty if not stated.")
+    nationality_optional: bool = Field(default=False, description="True when the nationality is a wish, not a "
+                                       "condition: 'French preferably', 'ideally English'.")
     contract: Literal["any", "gettable", "expiring"] = Field(
         default="any", description="expiring: the contract itself is ending: contract running down, final "
         "year(s) of his deal, out of contract, available on a free or a Bosman, a pre-contract. gettable: about "

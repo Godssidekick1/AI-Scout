@@ -17,14 +17,15 @@ to FINDER_MAX_ATTEMPTS times. This is the self-correcting loop of the pipeline.
 
 import asyncio
 import logging
-import re
-import unicodedata
+import math
 from typing import Dict, List, Optional, Tuple
 
 from analysis.standing import (REGULAR, ROLE_RANK, counting_seasons, established, meets_team_role, played, recent,
                                short_season_note, target_board, target_rank, target_reason, team_role_reason)
+from analysis.brief_limits import (below_bracket, can_play_both, country, excluded, fine_positions, output_short, same_club,  # noqa: F401
+                                   wanted_positions)
 from data_sources.availability import risk_from
-from analysis.calibre import LEVEL_FLOOR, LEVEL_LABEL, calibre, meets_level
+from analysis.calibre import LEVEL_FLOOR, LEVEL_LABEL, brief_bar, calibre, meets_level
 from analysis.league_normalizer import apply_league_tax
 from analysis.tactical_fit import statistical_rating
 from config import settings
@@ -50,7 +51,8 @@ async def verify_candidates(state: Dict) -> Dict:
             names.add(p.name.lower())
             proposals.append(p)
 
-    results = await asyncio.gather(*(check(p, c) for p in proposals))
+    limits = c if c.request_kind == "search" else named_only(c)
+    results = await asyncio.gather(*(check(p, limits) for p in proposals))
 
     accepted: List[Candidate] = []
     rejected: List[Dict] = []
@@ -66,7 +68,7 @@ async def verify_candidates(state: Dict) -> Dict:
 
     family = position_family(c.position)
     pool = existing + accepted
-    pool.sort(key=lambda x: statistical_rating(x.model_dump(), family), reverse=True)
+    pool.sort(key=lambda x: first_rank(x, c, family), reverse=True)
     pool = pool[: settings.MAX_CANDIDATES]
 
     return {
@@ -77,36 +79,7 @@ async def verify_candidates(state: Dict) -> Dict:
     }
 
 
-_CLUB_NOISE = re.compile(r"\b(football club|fc|afc|cf|ac|sc|ssc|as|the|club|de|calcio)\b")
-
-
-def _club_key(name: str) -> str:
-    s = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
-    return " ".join(_CLUB_NOISE.sub(" ", re.sub(r"[^a-z0-9 ]", " ", s)).split())
-
-
-
-
-# Brief position words -> Transfermarkt positions a player must start at (forecast.config.POSITIONS),
-# checked against where he lined up over the last two seasons. Understat's "M" or "F M" can't tell a
-# winger from a central midfielder: a "winger" brief returned Stoeger, Lo Celso and Pablo Torre.
-_FINE_POSITIONS = [
-    (r"wing[- ]?back", ("Left-Back", "Right-Back", "Left Midfield", "Right Midfield", "Left Winger", "Right Winger")),
-    (r"full[- ]?back|left[- ]?back|right[- ]?back|\blb\b|\brb\b", ("Left-Back", "Right-Back")),
-    (r"cent(?:re|er)[- ]?(?:back|half)|\bcb\b|central defender", ("Centre-Back",)),
-    (r"defensive mid|holding|anchor|\bdm\b|\bcdm\b|number 6", ("Defensive Midfield", "Central Midfield")),
-    (r"attacking mid|number 10|\bcam\b|\bam\b|playmaker", ("Attacking Midfield", "Second Striker",
-                                                         "Left Winger", "Right Winger")),
-    (r"wing|wide (?:forward|player)|\blw\b|\brw\b", ("Left Winger", "Right Winger", "Left Midfield", "Right Midfield")),
-    (r"central mid|box[- ]to[- ]box|\bcm\b|number 8", ("Central Midfield", "Defensive Midfield", "Attacking Midfield")),
-    (r"striker|cent(?:re|er)[- ]forward|number 9|\bst\b|\bcf\b", ("Centre-Forward", "Second Striker")),
-]
 MIN_POSITION_SHARE = 0.3
-
-
-def fine_positions(position: str) -> Optional[Tuple[str, ...]]:
-    p = (position or "").lower()
-    return next((subs for pat, subs in _FINE_POSITIONS if re.search(pat, p)), None)
 
 
 def position_share(positions: Dict[str, float], wanted: Tuple[str, ...]) -> Optional[float]:
@@ -124,10 +97,21 @@ def stale_season(season: str) -> bool:
         return False
 
 
-def same_club(a: str, b: str) -> bool:
-    """'Arsenal Football Club' and 'Arsenal' are the same club; 'Manchester City' and 'Manchester United' are not."""
-    ka, kb = _club_key(a), _club_key(b)
-    return bool(ka and kb) and (ka == kb or ka.startswith(kb + " ") or kb.startswith(ka + " "))
+def first_rank(x: Candidate, c: SearchConstraints, family: str) -> float:
+    """Order for the cut to MAX_CANDIDATES: role fit, and level as far as the brief cares about it (the same
+    split as the report's score). The raw-stat rating alone cut good players from weaker attacks."""
+    if x.role_score is None:
+        return statistical_rating(x.model_dump(), family)
+    level = {"value": 0.15, "quality_first": 0.6}.get(c.price_attitude, 0.4)
+    fit = 50 * (1 + math.erf(x.role_score / math.sqrt(2)))
+    return (1 - level) * fit + level * (x.calibre if x.calibre is not None else 30.0)
+
+
+def named_only(c: SearchConstraints) -> SearchConstraints:
+    """'Is Palmer worth 120m?' asks about him: every limit that would drop him from a search is lifted. The
+    budget stays on the brief, so the fee is still judged against it (financial_analyst)."""
+    return SearchConstraints(request_kind=c.request_kind, position=c.position, tactical_system=c.tactical_system,
+                             target_team=c.target_team, role=c.role, min_minutes=1)
 
 
 async def check(p: ProposedCandidate, c: SearchConstraints) -> Tuple[Optional[Candidate], str]:
@@ -140,10 +124,16 @@ async def check(p: ProposedCandidate, c: SearchConstraints) -> Tuple[Optional[Ca
     if enough < c.min_minutes and not (len(seasons) > 1 and played(seasons[1]) >= REGULAR):
         # A short last season after a regular one (an injury) passes with a note in the report.
         return None, f"only {enough} minutes last season (< {c.min_minutes})"
-    if not position_matches(stats["understat_position"], c.position):
+    named = c.request_kind == "named_players"
+    if not named and not any(position_matches(stats["understat_position"], x)
+                             for x in (c.position, c.second_position) if x):
         return None, f"plays {stats['understat_position']!r}, not a {c.position}"
     if c.target_leagues and stats["league"] not in c.target_leagues:
         return None, f"plays in {stats['league']}, outside target leagues"
+
+    refused = output_short(c, stats.get("goals", 0), stats.get("assists", 0), stats.get("season_share", 1.0))
+    if refused:
+        return None, refused
 
     market, ea = await asyncio.gather(ctx.market_profile(stats["name"], stats["team"]), ctx.ea_ratings(stats["name"]))
     market = market or {}
@@ -161,6 +151,9 @@ async def check(p: ProposedCandidate, c: SearchConstraints) -> Tuple[Optional[Ca
         return None, f"age {age} < {c.min_age}"
 
     club = market.get("current_club") or (stats["team"] if "," not in stats["team"] else "")
+    refused = excluded(c, stats["name"], [x for x in {club, *stats["team"].split(",")} if x], market.get("nationality"))
+    if refused:
+        return None, refused
     if c.target_team and club and same_club(club, c.target_team):
         return None, f"already plays for {c.target_team}"
 
@@ -171,6 +164,9 @@ async def check(p: ProposedCandidate, c: SearchConstraints) -> Tuple[Optional[Ca
     value = market.get("market_value_eur") or None
     if c.budget_max_m and value and value > c.budget_max_m:
         return None, f"market value EUR {value}M > budget {c.budget_max_m}M"
+
+    if below_bracket(c, value):
+        return None, f"worth EUR {value}M, well below the {c.budget_min_m:g}-{c.budget_max_m:g}M asked"
 
     sources = ["understat"] + (["transfermarkt"] if market else []) + (["ea_fc"] if ea else [])
     taxed = apply_league_tax({k: v for k, v in stats.items()}, stats["league"])
@@ -197,9 +193,22 @@ async def check(p: ProposedCandidate, c: SearchConstraints) -> Tuple[Optional[Ca
         shown = "unknown" if cand.calibre is None else f"{cand.calibre:.0f}"
         return None, (f"level {shown} below {LEVEL_LABEL.get(c.level, c.level)} "
                       f"(needs {LEVEL_FLOOR[c.level]:.0f}: club strength, value, minutes)")
-    wanted = fine_positions(c.position)
+    service = await ctx.forecast()
+    bar = brief_bar(service, c)
+    if bar and (cand.calibre is None or cand.calibre < bar):
+        shown = "unknown" if cand.calibre is None else f"{cand.calibre:.0f}"
+        return None, f"level {shown}: below what {c.target_team}'s regular signings have had ({bar:.0f}+)"
+    if c.beat_benchmark and c.benchmark_player and cand.role_score is not None:
+        theirs = await benchmark_score(c)
+        if theirs is not None and cand.role_score <= theirs:
+            return None, f"not better than {c.benchmark_player} (role score {cand.role_score:+.2f} against {theirs:+.2f})"
+    wanted, also = (None, None) if named else wanted_positions(c)
     share = position_share(cand.positions, wanted) if wanted else None
-    if share is not None and share < MIN_POSITION_SHARE:
+    if also and cand.positions:
+        if not can_play_both(cand.positions, wanted, also):
+            where = ", ".join(f"{k} {v:.0%}" for k, v in list(cand.positions.items())[:2])
+            return None, f"doesn't play both {c.position} and {c.second_position} ({where})"
+    elif share is not None and share < MIN_POSITION_SHARE:
         where = ", ".join(f"{k} {v:.0%}" for k, v in list(cand.positions.items())[:2])
         return None, f"plays {c.position} in only {share:.0%} of his starts ({where})"
     if club and not same_club(club, cand.team) and stale_season(cand.season):
@@ -229,9 +238,24 @@ async def check(p: ProposedCandidate, c: SearchConstraints) -> Tuple[Optional[Ca
             s0 = av["seasons"][0]
             return None, (f"not durable: in the squad for {s0['in_squad']} of {s0['games']} domestic games "
                           f"in {s0['season']} (longest absence {s0['longest_absence']})")
+    cand.regular = established(seasons) if seasons else enough >= REGULAR
     if seasons:
         cand.team_rank = min(s["gi_rank"] for s in counting_seasons(seasons))
     return cand, ""
+
+
+async def benchmark_score(c: SearchConstraints) -> Optional[float]:
+    """The role score of the player to beat, projected at the same club, or None when he isn't in the data."""
+    service = await get_context().forecast()
+    row = service.find(c.benchmark_player) if service is not None and c.role else None
+    if row is None:
+        return None
+
+    async def score():
+        ref = Candidate(player_id="benchmark", name=row["name"], team=row["team"], position=c.position)
+        await attach_projection(ref, c)
+        return ref.role_score
+    return await get_context().once(f"benchmark:{row['us_id']}:{c.role}", "forecast", score)
 
 
 DURABLE_MAX_RISK = 4.0          # availability risk (data_sources.availability): about 80%+ of squads
@@ -241,12 +265,6 @@ CAPPED = 5                     # international caps for "a full international"
 def expiring_by(today) -> str:
     """'Contract running down': ends by the summer after next at the latest (Dec 2026 -> 2028-06-30)."""
     return f"{today.year + (2 if today.month >= 7 else 1)}-06-30"
-
-
-def _country(s: str) -> str:
-    s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode().lower()
-    return {"korea, south": "south korea", "turkiye": "turkey", "cote d'ivoire": "ivory coast",
-            "usa": "united states", "united states of america": "united states"}.get(s.strip(), s.strip())
 
 
 def profile_checks(c: SearchConstraints, market: Dict) -> Tuple[str, List[str]]:
@@ -266,12 +284,19 @@ def profile_checks(c: SearchConstraints, market: Dict) -> Tuple[str, List[str]]:
             notes.append(f"Height unknown (asked: {c.min_height_cm} cm+)")
         elif height < c.min_height_cm:
             return f"{height} cm, under {c.min_height_cm} cm", notes
+    if c.max_height_cm:
+        if height is None:
+            notes.append(f"Height unknown (asked: {c.max_height_cm} cm or less)")
+        elif height > c.max_height_cm:
+            return f"{height} cm, over {c.max_height_cm} cm", notes
     if c.nationalities:
         nat = market.get("nationality")
-        wanted = {_country(n) for n in c.nationalities}
+        wanted = {country(n) for n in c.nationalities}
         if nat is None:
             notes.append("Nationality unknown")
-        elif _country(nat) not in wanted:
+        elif country(nat) not in wanted and c.nationality_optional:
+            notes.append(f"{nat}: you'd have preferred {', '.join(c.nationalities)}")
+        elif country(nat) not in wanted:
             return f"{nat}, not {', '.join(c.nationalities)}", notes
     end = (market.get("contract_end_date") or "")[:10]
     if c.contract == "expiring":
@@ -376,6 +401,6 @@ def route_after_verify(state: Dict):
     enough = len(state.get("candidates", [])) >= settings.MIN_VERIFIED_CANDIDATES
     out_of_attempts = state.get("finder_attempts", 0) >= settings.FINDER_MAX_ATTEMPTS
     nothing_new = not state.get("proposals")
-    if enough or out_of_attempts or nothing_new:
+    if enough or out_of_attempts or nothing_new or state["constraints"].get("request_kind") == "named_players":
         return ["background_checker", "financial_analyst"]
     return "player_finder"

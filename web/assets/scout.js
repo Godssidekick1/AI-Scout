@@ -190,7 +190,7 @@ async function submit(text) {
 
 // What a follow-up refines: every earlier brief in this chat, and the last shortlist.
 function previousFor(chat, upto) {
-  const done = chat.turns.slice(0, upto).filter(t => t.status === "done");
+  const done = chat.turns.slice(0, upto).filter(t => t.status === "done" && !store.run(t.runId)?.result?.reply);
   if (!done.length) return null;
   const last = store.run(done[done.length - 1].runId);
   const players = (last?.result?.reports || []).slice(0, 15).map(r => ({ name: r.player_name, team: r.team || "" }));
@@ -398,7 +398,7 @@ function restoreTurn(chat, t, i) {
   const reply = msg.querySelector(".reply");
   if (t.status === "done") {
     const run = store.run(t.runId);
-    title.textContent = `Worked for ${fmtTime(t.secs || 0)} · ${t.tools || 0} tool call${t.tools === 1 ? "" : "s"} · ${run?.result?.candidates_verified ?? 0} confirmed`;
+    title.textContent = run?.result?.reply ? `Answered in ${fmtTime(t.secs || 0)}` : `Worked for ${fmtTime(t.secs || 0)} · ${t.tools || 0} tool call${t.tools === 1 ? "" : "s"} · ${run?.result?.candidates_verified ?? 0} confirmed`;
     if (run) {
       const g = graphController(msg.querySelector(".graph"));
       for (const n of run.result.trace?.node_runs || []) { g.start(n); g.end(n); }
@@ -565,7 +565,8 @@ async function playTurn(chat, turn, turnEl, q, previous, resuming) {
   graph.finish();
   trace.classList.add("done");
   const toolCount = Math.max(result.trace?.tool_calls || 0, tools);   // the trace can miss calls the stream showed
-  title.textContent = `Worked for ${fmtTime(secs)} · ${toolCount} tool call${toolCount === 1 ? "" : "s"} · ${result.candidates_verified} confirmed`;
+  title.textContent = result.reply ? `Answered in ${fmtTime(secs)}`
+    : `Worked for ${fmtTime(secs)} · ${toolCount} tool call${toolCount === 1 ? "" : "s"} · ${result.candidates_verified} confirmed`;
   field.energy(0.12);
   field.burst();
   setTimeout(() => { trace.classList.add("collapsed"); head.setAttribute("aria-expanded", "false"); }, 1400);
@@ -584,9 +585,15 @@ function nodeLine(e, line) {
   const d = e.detail || {};
   if (e.node === "request_parser" && d.constraints) {
     const c = d.constraints;
-    const bits = [c.position, c.tactical_system && `for ${c.tactical_system}`, c.target_team && !String(c.tactical_system || "").includes(c.target_team) && `at ${c.target_team}`,
+    if (c.request_kind === "not_scouting") return;
+    if (c.request_kind === "named_players") return line(`Asked about: ${esc((c.named_players || []).join(", "))}`);
+    const bits = [c.position_assumed ? "attacker" : c.position, c.tactical_system && `for ${c.tactical_system}`, c.target_team && !String(c.tactical_system || "").includes(c.target_team) && `at ${c.target_team}`,
+      c.second_position && `${c.must_play_both ? "and" : "or"} ${c.second_position}`,
       c.min_age && `aged ${c.min_age}+`, c.max_age && `≤ ${c.max_age}`,
-      c.budget_max_m && (c.budget_stated ? `≤ ${c.budget_stated} (≈ €${c.budget_max_m}M)` : `≤ €${c.budget_max_m}M`)].filter(Boolean);
+      c.min_goals && `${c.min_goals}+ goals`, c.min_assists && `${c.min_assists}+ assists`, c.max_height_cm && `≤ ${c.max_height_cm} cm`,
+      ...[...(c.exclude_players || []), ...(c.exclude_clubs || []), ...(c.exclude_nationalities || [])].map(x => `not ${x}`),
+      c.budget_max_m && (c.budget_stated ? `≤ ${c.budget_stated} (≈ €${c.budget_max_m}M)` : c.budget_min_m ? `€${c.budget_min_m}–${c.budget_max_m}M` : `≤ €${c.budget_max_m}M`),
+      c.beat_benchmark && c.benchmark_player && `better than ${c.benchmark_player}`].filter(Boolean);
     line(`Brief: ${esc(bits.join(", "))}`);
   } else if (e.node === "verifier") {
     line(`${(d.verified || []).length} confirmed, ${(d.rejected || []).length} rejected`);
@@ -616,7 +623,7 @@ async function renderAnswer(msg, run, { animate = false, proposed = 0 } = {}) {
   await typeOut(reply, replyText(result, proposed), animate);
 
   const res = msg.querySelector(".results");
-  const fresh = freshness(result.errors || []);
+  const fresh = result.reply ? "" : freshness(result.errors || []);
   const demoQ = run.demoQuery || DEMOS.find(d => d.id === run.id)?.query;
   const demoNote = !demoQ ? ""
     : (run.query || "").trim() !== demoQ.trim()
@@ -624,6 +631,7 @@ async function renderAnswer(msg, run, { animate = false, proposed = 0 } = {}) {
       : `<b>Recorded demo.</b> The search server is offline right now, so this replays a saved run of this brief.`;
   res.innerHTML = `
     ${demoNote ? `<div class="note" style="margin-top:12px">${ICON.warn}<span>${demoNote}</span></div>` : ""}
+    ${(result.notes || []).map(n => `<div class="note" style="margin-top:12px">${ICON.warn}<span>${esc(n)}</span></div>`).join("")}
     ${fresh ? `<div class="note" style="margin-top:12px">${ICON.warn}<span>${fresh}</span></div>` : ""}
     ${reps.length ? `
     <div class="results-head">
@@ -658,9 +666,12 @@ async function renderAnswer(msg, run, { animate = false, proposed = 0 } = {}) {
 }
 
 function replyText(result, proposed) {
-  const reps = result.reports || [];
+  if (result.reply) return result.reply;
+  const reps = result.reports || [], c = result.constraints || {}, rejected = result.rejected || [];
+  if (c.request_kind === "named_players") return namedText(reps, c, rejected);
   if (!reps.length) {
-    return "I could not build a shortlist this time. The data did not confirm enough of the names the agent put forward. Try loosening the age or budget limits.";
+    const near = rejected.slice(-3).map(r => `${r.name} (${r.reason})`).join("; ");
+    return `Nobody in the five leagues met every part of this brief. ${near ? `The last names checked fell on: ${near}. ` : ""}Loosen one of those limits and I'll look again.`;
   }
   const top = reps[0];
   const go = reps.filter(r => r.verdict === "GO").length;
@@ -671,6 +682,27 @@ function replyText(result, proposed) {
   s += go ? `${go} ${go === 1 ? "gets" : "get"} a clean GO. ` : "Nobody gets a clean GO, so treat these as players to watch, not signings yet. ";
   s += "Tap a player to see his numbers and where he actually plays.";
   return s;
+}
+
+// "Is Palmer worth €120M?", "compare Saka and Raphinha": an answer about them, not a shortlist.
+function namedText(reps, c, rejected) {
+  const missing = rejected.map(r => `${r.name}: ${r.reason}.`).join(" ");
+  if (!reps.length) return `I couldn't judge ${(c.named_players || []).join(" or ")}. ${missing}`;
+  const money = r => {
+    const f = r.financial_assessment || {};
+    if (!f.likely_fee_m) return "";
+    let s = `similar deals suggest a fee of about €${Math.round(f.likely_fee_m)}M (${Math.round(f.fee_low_m)}–${Math.round(f.fee_high_m)}M)`;
+    if (c.budget_max_m && f.fee_chance != null) {
+      s += `, so €${Math.round(c.budget_max_m)}M would be enough about ${Math.round(f.fee_chance * 100)}% of the time if his club sells`;
+    }
+    return s;
+  };
+  let s = reps.map((r, i) => {
+    const m = money(r);
+    return `${r.player_name} (${club(r.team)}, ${r.age ?? "age unknown"}) ${i || reps.length === 1 ? "scores" : "comes out ahead with"} ${num(r.overall_score)}${m ? `; ${m}` : ""}.`;
+  }).join(" ");
+  if (missing) s += ` ${missing}`;
+  return `${s} Open ${reps.length === 1 ? "his card" : "a card"} for the numbers behind it.`;
 }
 
 function freshness(errors) {

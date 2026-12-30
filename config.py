@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     GEMINI_BRIEF_FALLBACKS: str = "gemini-3.5-flash-lite,gemini-3.5-flash,gemini-flash-latest,gemini-flash-lite-latest"
     LLM_TIMEOUT_S: float = 60.0
     LLM_MAX_RETRIES: int = 3
+    LLM_HANDOVER_TIMEOUT_S: float = 30.0   # with another model to try, don't wait longer than this for one answer
+    LLM_CHAIN_BUDGET_S: float = 75.0       # one question, all models together; then the caller's fallback
     # Gemini's free tier allows about 15 requests a minute per model. Calls are paced below that so a
     # run waits a few seconds instead of hitting 429s; 0 turns pacing off.
     LLM_REQUESTS_PER_MINUTE: int = 12

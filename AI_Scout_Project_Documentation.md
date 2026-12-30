@@ -182,7 +182,11 @@ Live objects (data-source clients, the per-run fetch memo, the trace) are kept i
 
 ### 5.1 `request_parser`: brief → `SearchConstraints`
 
-[agents/request_parser.py](agents/request_parser.py). One Gemini call bound to a pydantic schema: `position`, `tactical_system`, `budget_max_m`, `max_age` ("under 25" means 24), `benchmark_player`, `key_attributes`, `target_leagues`, `min_minutes` (default 600), `role` (one of the model's role profiles) and `target_team`. If there is no key or the call fails, a keyword parser runs instead, and the failure is listed under "Degraded steps".
+[agents/request_parser.py](agents/request_parser.py). One Gemini call bound to a pydantic schema: `position`, `tactical_system`, `budget_max_m`, `max_age` ("under 25" means 24), `benchmark_player`, `key_attributes`, `target_leagues`, `min_minutes` (default 600), `role` (one of the model's role profiles) and `target_team`. The schema also holds what a brief rules out (players, clubs, countries), a second position, goal counts, height, a price range and how many names to return. Parts the data can't answer (wages, loans, other leagues) go into `cant_check` and are shown to the user.
+
+`request_kind` decides what happens next: `search`; `named_players` ("is Palmer worth 120m?") reports on those players only; `not_scouting` ("hello") gets a reply and no search.
+
+If the main model is overloaded or out of quota, the other free models are tried in turn. If none answers, or there is no key, the keyword reader ([agents/brief_rules.py](agents/brief_rules.py)) runs, and the page says so.
 
 ### 5.2 `player_finder`: the agent
 
@@ -199,6 +203,8 @@ Live objects (data-source clients, the per-run fetch memo, the trace) are kept i
 
 The prompt tells it to chase value, not famous names: if the candidates are all expensive, search again cheaper or younger. Independent tool calls in one turn run concurrently. The loop is capped at 8 turns. On attempts 2 and 3 it is told which earlier names were rejected and why.
 
+The model's own top-ranked names are checked alongside the agent's, except on bargain briefs.
+
 **Fallback:** with no key, or if the agent fails or never submits, a baseline search runs instead: the model's top role scores, or the top xGChain/90 when no model is built.
 
 ### 5.3 `verifier`: the critic
@@ -208,7 +214,8 @@ The prompt tells it to chase value, not famous names: if the candidates are all 
 ```
 found in current-season Understat → enough minutes → plays the role → in a target league
 → age ≤ max (Transfermarkt age, else the agent's claim, flagged) → not already at the buying club
-→ value ≤ budget
+→ value ≤ budget, and inside a stated price range → nothing the brief rules out (analysis/brief_limits.py)
+→ good enough for the buying club (calibre bar from 689 past signings)
 ```
 
 Survivors become `Candidate` records with league-adjusted per-90 stats and, when the model is built, a projection and role score. If fewer than 5 survive and attempts remain, the graph goes back to the finder. The pool is capped at 10.
@@ -331,7 +338,7 @@ Gaps that matter: La Liga, the Bundesliga and Ligue 1 have **no free current-sea
 
 ## 9. Tests and evals
 
-**Tests** (`pytest -q`, 154 offline tests, all passing): fictional fixture data, a fake Gemini, and synthetic league history with known true parameters. They cover the web API's event stream, id-based joins and no duplicate reports, each node running once, hallucinated names being rejected, the retry loop and its cap, constraint checks, one Transfermarkt fetch per player, LLM outages, the LLM layer (retries, validation, cache, cost), the parsers and scoring maths, and that the forecast fit recovers known effects without training on its test season. CI runs them on every push ([.github/workflows/ci.yml](.github/workflows/ci.yml)).
+**Tests** (`pytest -q`, 223 offline tests, all passing): fictional fixture data, a fake Gemini, and synthetic league history with known true parameters. They cover the web API's event stream, id-based joins and no duplicate reports, each node running once, hallucinated names being rejected, the retry loop and its cap, constraint checks, one Transfermarkt fetch per player, LLM outages, the LLM layer (retries, validation, cache, cost), the parsers and scoring maths, and that the forecast fit recovers known effects without training on its test season. CI runs them on every push ([.github/workflows/ci.yml](.github/workflows/ci.yml)).
 
 **Evals** ([evals/run_evals.py](evals/run_evals.py)):
 
@@ -341,6 +348,7 @@ Gaps that matter: La Liga, the Bundesliga and Ligue 1 have **no free current-sea
 | `pipeline` | Schema validity, unique rate, constraint pass rate, **acceptance rate** (how many agent proposals survive the verifier; low means it is inventing or misfitting players), attempts, latency, calls, tokens, cost |
 | `--judge` | LLM-as-judge faithfulness (1–5) of each summary against the facts it was given |
 | [brief_eval.py](evals/brief_eval.py) | The brief parser on [briefs.json](evals/briefs.json) and a held-out set |
+| [vocabulary_eval.py](evals/vocabulary_eval.py) | Reading of plain-language briefs, three sets: 65/66, 45/45 and 24/25 (held out) fully right with Gemini. `--rules` scores the keyword reader: 13/25 on the held-out set when first run |
 | [hidden_gem_backtest.py](evals/hidden_gem_backtest.py) | See [6.4](#64-hidden-gem-backtest) |
 
 The golden set includes a prompt-injection query. A manual GitHub Action ([evals.yml](.github/workflows/evals.yml)) runs the evals with a repository secret.
@@ -405,6 +413,7 @@ web/                        the website: index, report, shortlist, how; assets/;
 agents/
   scout_workflow.py         the LangGraph graph and run entry points
   request_parser.py         brief → SearchConstraints
+  brief_rules.py            keyword reader for when no Gemini model can answer
   player_finder.py          the tool-calling agent + baseline search
   verifier.py               deterministic critic + loop routing
   background_checker.py     injuries, news, character

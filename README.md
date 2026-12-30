@@ -155,13 +155,15 @@ Key settings (env or `.env`): `GEMINI_MODEL`, `GEMINI_FAST_MODEL`, `MAX_CONCURRE
 pytest -q
 ```
 
-85 offline tests (fictional fixture data, fake Gemini, synthetic league history with known true parameters). They cover: no duplicated reports and id-based joins, each node running once with the checks fanned out, hallucinated names being rejected and the finder retrying with feedback, the loop stopping at max attempts, age/budget/minutes/role constraints, one Transfermarkt fetch per player across agents, the agent falling back when it never submits, LLM outages degrading gracefully, concurrent per-player work, LLM retries / validation / caching / cost accounting, and the parsers and scoring maths. The forecast tests check that fitting recovers the true league and team effects and age-curve shapes, that the full model beats both baselines in the backtest with calibrated intervals, that the backtest never trains on its test season, and the role search filters and ranking. CI runs them on every push (`.github/workflows/ci.yml`).
+223 offline tests (fictional fixture data, fake Gemini, synthetic league history with known true parameters). They cover: no duplicated reports and id-based joins, each node running once with the checks fanned out, hallucinated names being rejected and the finder retrying with feedback, the loop stopping at max attempts, age/budget/minutes/role constraints, one Transfermarkt fetch per player across agents, the agent falling back when it never submits, LLM outages degrading gracefully, concurrent per-player work, LLM retries / validation / caching / cost accounting, and the parsers and scoring maths. The forecast tests check that fitting recovers the true league and team effects and age-curve shapes, that the full model beats both baselines in the backtest with calibrated intervals, that the backtest never trains on its test season, and the role search filters and ranking. CI runs them on every push (`.github/workflows/ci.yml`).
 
 ## Evals
 
 ```bash
 python -m evals.run_evals --suite parse                  # parser accuracy on 16 golden queries
 python -m evals.run_evals --suite pipeline --judge       # full runs + LLM-as-judge
+python -m evals.vocabulary_eval --set natural            # 45 messy plain-language briefs
+python -m evals.vocabulary_eval --rules                  # the keyword reader, no Gemini needed
 ```
 
 | Metric | Meaning |
@@ -206,6 +208,7 @@ config.py                   settings (env / .env)
 agents/
   scout_workflow.py         LangGraph graph + run entry points
   request_parser.py         step 1: brief -> SearchConstraints
+  brief_rules.py            keyword reader for when no Gemini model can answer
   player_finder.py          step 2: tool-calling agent + baseline search
   verifier.py               step 3: deterministic critic + loop routing
   background_checker.py     step 4a: injuries, news, character

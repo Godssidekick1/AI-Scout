@@ -32,6 +32,7 @@ class ScoutingState(TypedDict, total=False):
 
     # Request parser
     constraints: Dict                       # SearchConstraints.model_dump()
+    reply: str                              # a plain answer instead of a search ("hello", goalkeepers)
 
     # Player finder (agent) <-> verifier loop
     proposals: List[Dict]                   # this attempt's ProposedCandidate dicts (overwritten)

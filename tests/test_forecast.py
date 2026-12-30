@@ -449,7 +449,7 @@ def test_llm_brief_is_checked_against_the_data(service, monkeypatch):
                      min_minutes=1800, unmeasured=["Defending", "versatility"])
     seen = {}
 
-    async def fake(schema, messages, *, name, model=None, temperature=0.2):
+    async def fake(schema, messages, *, name, model=None, temperature=0.2, chain=True):
         seen["text"] = messages[-1].content
         return spec
     monkeypatch.setattr(llm, "structured", fake)
@@ -608,7 +608,8 @@ def test_gemini_moves_to_next_model_on_daily_quota(named, monkeypatch):
     monkeypatch.setattr(brief, "_MODEL_START", 0)
     tried = []
 
-    async def fake(schema, messages, *, name, model=None, temperature=0.2):
+    async def fake(schema, messages, *, name, model=None, temperature=0.2, chain=True):
+        assert not chain                                        # this module keeps its own list of models
         tried.append(model)
         if model != "model-c":
             raise llm.LLMError("forecast.brief: Gemini daily quota used up")

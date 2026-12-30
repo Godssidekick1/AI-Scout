@@ -27,8 +27,9 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, System
 from langchain_core.tools import StructuredTool
 from pydantic import BaseModel, Field
 
+from analysis.brief_limits import MIN_EACH, MIN_TOGETHER, below_bracket, country, excluded, fine_positions, has_limits, output_short, wanted_positions
 from analysis.standing import ROLE_LABEL, ROLE_RANK, add_team_rank, target_bar, target_board
-from analysis.calibre import LEVEL_FLOOR, calibre
+from analysis.calibre import LEVEL_FLOOR, brief_bar, calibre
 from config import settings
 from core import llm
 from core.context import get_context
@@ -215,14 +216,55 @@ def keep_team_role(df, service, team_role: Optional[str], buying_club: Optional[
     return df[df["best_gi_rank"] <= ROLE_RANK[team_role]]
 
 
+async def keep_limits(df, service, c: SearchConstraints, limit: int):
+    """The first `limit` players who meet the brief's other hard limits (analysis.brief_limits, and foot, height,
+    nationality, contract and caps from the open Transfermarkt dataset). Without this the agent saw 12 names of
+    which a "French centre-back, no one from PSG" brief could use one, and the verifier sent it back again and again."""
+    from agents.verifier import profile_checks
+    if df is None or df.empty:
+        return df
+    profiles = await get_context().dataset_profiles()
+    cur = service.current().set_index("us_id")
+    if c.beat_benchmark:
+        from agents.verifier import benchmark_score
+        theirs = await benchmark_score(c)
+        df = df[df["role_score"] > theirs] if theirs is not None else df
+
+    def walk():
+        keep, rest = [], []
+        wished = {country(x) for x in c.nationalities} if c.nationality_optional else set()
+        for i, r in df.iterrows():
+            row = cur.loc[r["us_id"]] if r["us_id"] in cur.index else r
+            value = r.get("market_value_eur")
+            if below_bracket(c, None if value is None or value != value else value / 1e6):
+                continue
+            if output_short(c, row.get("goals", 0), row.get("assists", 0), row.get("season_share", 1.0)) \
+                    or excluded(c, r["name"], [r["team"]]):
+                continue
+            prof = (profiles.lookup(r["name"], r["team"]) if profiles else None) or {}
+            if excluded(c, r["name"], [prof["current_club"]] if prof.get("current_club") else [], prof.get("nationality")) \
+                    or profile_checks(c, prof)[0]:
+                continue
+            if wished and country(prof.get("nationality") or "") not in wished:
+                rest.append(i)                      # "French preferably": the French first, then the others
+                continue
+            keep.append(i)
+            if len(keep) >= limit:
+                break
+        return df.loc[(keep + rest)[:limit]]
+    return await asyncio.to_thread(walk)
+
+
 def build_tools(service=None, target_team: Optional[str] = None,
                 brief_level: Optional[str] = None, brief_position: Optional[str] = None,
-                team_role: Optional[str] = None, role_club: Optional[str] = None) -> List[StructuredTool]:
+                team_role: Optional[str] = None, role_club: Optional[str] = None,
+                brief: Optional[SearchConstraints] = None) -> List[StructuredTool]:
     """brief_level / brief_position: what the brief asked for; the role search applies them even when the
     agent forgets (a 'winger' search no longer returns central midfielders who share the role's group)."""
-    from agents.verifier import fine_positions
     ctx = get_context()
-    wanted_positions = fine_positions(brief_position or "")
+    main, also = wanted_positions(brief) if brief else (fine_positions(brief_position or ""), None)
+    bar = brief_bar(service, brief) if brief else 0.0
+    limits = brief if brief and (has_limits(brief) or bar) else None
     brief_level = brief_level if brief_level in ("starter", "top_club", "world_class") else None
 
     async def search_league_players(league: str, position: str, sort_by: str = "xGChain_p90",
@@ -247,14 +289,22 @@ def build_tools(service=None, target_team: Optional[str] = None,
                                    max_age: Optional[int] = None, max_value_m: Optional[float] = None,
                                    leagues: Optional[List[str]] = None, limit: int = 12) -> str:
         min_level = min_level or brief_level
-        pool = 200 if min_level or team_role in ROLE_RANK else limit
+        if brief:                       # the brief's own limits hold even when the agent leaves them out
+            min_age, max_age = min_age or brief.min_age, max_age or brief.max_age
+            max_value_m, leagues = max_value_m or brief.budget_max_m, leagues or brief.target_leagues
+        pool = 200 if min_level or team_role in ROLE_RANK or limits else limit
         df = await asyncio.to_thread(service.candidates, role, pool, target_team, max_age,
                                      max_value_m * 1e6 if max_value_m else None, settings.MIN_MINUTES_FLOOR,
                                      leagues or None, min_age=min_age, age_on=date.today(),
-                                     sub_positions=wanted_positions, min_position_share=0.3)
+                                     sub_positions=main, min_position_share=MIN_TOGETHER if also else 0.3,
+                                     also_positions=also, min_main_share=MIN_EACH)
         df = keep_team_role(df, service, team_role, role_club)
-        df = rank_for_level(add_calibre(df, service), min_level, limit) if min_level else \
-            (df.head(limit) if df is not None else df)
+        df = add_calibre(df, service) if min_level or bar else df
+        df = rank_for_level(df, min_level, 200 if limits else limit) if min_level else df
+        df = df[df["calibre"].fillna(0) >= bar] if bar and df is not None and not df.empty else df
+        if limits:
+            df = await keep_limits(df, service, limits, limit)
+        df = df.head(limit) if df is not None else df
         if df is None or df.empty:
             return "No players match. Loosen the filters (a lower min_level, or more leagues)."
         return tool_json([_forecast_row(r) for _, r in df.iterrows()])
@@ -300,6 +350,17 @@ async def find_players(state: Dict) -> Dict:
     have = {p["name"].lower() for p in state.get("candidates", [])}
     errors: List[str] = []
 
+    if c.request_kind == "named_players":
+        # "Is Palmer worth 120m?": judge the players named, don't look for others. "Saka" finds Bukayo Saka.
+        service = await get_context().forecast()
+        rows = [(n, service.find(n) if service is not None else None) for n in c.named_players[:settings.MAX_CANDIDATES]]
+        return {
+            "proposals": [ProposedCandidate(name=n if r is None else r["name"], team=None if r is None else r["team"],
+                                            reason="Asked about in the brief").model_dump() for n, r in rows],
+            "finder_attempts": attempt,
+            "messages": [f"Checking the {len(c.named_players)} player(s) you named."],
+        }
+
     seeds = state.get("seed_players") or []
     if seeds and not state.get("seeded"):
         # A follow-up in the same chat: re-check the last shortlist against the tighter brief first; the
@@ -318,17 +379,36 @@ async def find_players(state: Dict) -> Dict:
     mode = "baseline"
     if settings.has_gemini():
         try:
-            proposals = await run_agent(c, rejected, have)
+            models = llm.model_chain()[:2]          # then the model's own ranking, which is quick and good
+            if not models:
+                raise llm.LLMError("every free Gemini model's daily quota is used up")
+            for m in models:
+                try:
+                    proposals = await run_agent(c, rejected, have, m, hand_over=len(models) > 1)
+                    break
+                except llm.LLMError as e:
+                    if m == models[-1] or not llm.try_next(m, e):
+                        raise
+                    logger.warning("player_finder: %s can't answer now (%s); trying the next model", m, str(e)[:120])
             mode = "agent"
         except Exception as e:  # noqa: BLE001 - fall back to the deterministic search
             errors.append(f"player_finder: agent failed, used baseline search ({e})")
+    added = 0
+    if mode == "agent" and c.price_attitude != "value":
+        # The agent picks from what it happened to look up: a Barcelona striker brief came back without Harry
+        # Kane, first in the model's own ranking. So that ranking's top names are checked as well.
+        names = {p.name.lower() for p in proposals} | {r["name"].lower() for r in rejected} | have
+        extra = await model_picks(c, settings.MAX_CANDIDATES, names)
+        added = len(extra)
+        proposals += extra
     if not proposals:
         proposals = await baseline_search(c, exclude={r["name"].lower() for r in rejected} | have)
 
     return {
         "proposals": [p.model_dump() for p in proposals],
         "finder_attempts": attempt,
-        "messages": [f"Finder attempt {attempt} ({mode}): proposed {len(proposals)} players."],
+        "messages": [f"Finder attempt {attempt} ({mode}): proposed {len(proposals) - added} players"
+                     + (f", plus {added} from the model's own ranking." if added else ".")],
         "errors": errors,
     }
 
@@ -355,15 +435,23 @@ def forecast_help(c: SearchConstraints, style: Optional[Dict] = None) -> str:
         extra.append("The brief wants a prospect: young players with a high ceiling.")
     if position_family(c.position) == "defender":
         extra.append(DEFENDER_HELP)
+    if c.budget_min_m:
+        extra.append(f"The brief names a price bracket (EUR {c.budget_min_m:g}-{c.budget_max_m:g}M): propose players of "
+                     "that class, not cheap squad players.")
+    if has_limits(c):
+        extra.append("The brief has hard limits (foot, height, nationality, goals, contract, or players and clubs ruled "
+                     "out). find_role_candidates already applies them; other tools don't, so check before proposing.")
     return FORECAST_HELP.format(intent=" ".join([intent, *extra]))
 
 
-async def run_agent(c: SearchConstraints, rejected: List[Dict], have: set) -> List[ProposedCandidate]:
+async def run_agent(c: SearchConstraints, rejected: List[Dict], have: set,
+                    model_name: Optional[str] = None, hand_over: bool = False) -> List[ProposedCandidate]:
+    model_name = model_name or settings.GEMINI_MODEL
     service = await get_context().forecast()
     tools = build_tools(service, c.target_team, c.level, c.position, c.team_role,
-                        c.target_team if c.team_role_club == "buying_club" else None)
+                        c.target_team if c.team_role_club == "buying_club" else None, brief=c)
     by_name = {t.name: t for t in tools}
-    chat = llm.get_chat_model(settings.GEMINI_MODEL, temperature=0.3)
+    chat = llm.get_chat_model(model_name, temperature=0.3)
     model = chat.bind_tools(tools)
     # On the last turn only submit_candidates is offered, and a tool call is required, so the agent
     # always hands in its best list instead of running out of turns mid-search.
@@ -395,7 +483,8 @@ async def run_agent(c: SearchConstraints, rejected: List[Dict], have: set) -> Li
         elif step == last - 2:
             messages.append(HumanMessage(content="Three turns left. Finish checking and get ready to submit."))
         ai: AIMessage = await llm.invoke_with_tools(must_submit if final else model, messages,
-                                                    name=f"player_finder.step{step + 1}")
+                                                    name=f"player_finder.step{step + 1}", model=model_name,
+                                                    hand_over=hand_over and step == 0)
         messages.append(ai)
 
         if not ai.tool_calls:
@@ -428,26 +517,50 @@ async def run_agent(c: SearchConstraints, rejected: List[Dict], have: set) -> Li
     raise llm.LLMError(f"agent did not submit within {settings.FINDER_MAX_TOOL_STEPS} steps")
 
 
+async def role_pool(c: SearchConstraints, exclude: set, n: int):
+    """The forecast model's best players for the brief, inside every hard limit it states, or None."""
+    service = await get_context().forecast()
+    if service is None or not c.role:
+        return None
+    level = c.level if c.level in LEVEL_FLOOR and LEVEL_FLOOR[c.level] > 0 else None
+    bar = brief_bar(service, c)
+    limits = has_limits(c) or bar
+    main, also = wanted_positions(c)
+    df = await asyncio.to_thread(service.candidates, c.role, 200, c.target_team, c.max_age,
+                                 c.budget_max_m * 1e6 if c.budget_max_m else None, c.min_minutes,
+                                 c.target_leagues or None, exclude, min_age=c.min_age, age_on=date.today(),
+                                 sub_positions=main, min_position_share=MIN_TOGETHER if also else 0.3,
+                                 also_positions=also, min_main_share=MIN_EACH)
+    df = keep_team_role(df, service, c.team_role, c.target_team if c.team_role_club == "buying_club" else None)
+    df = add_calibre(df, service)
+    df = rank_for_level(df, level, 200) if level else df
+    df = df[df["calibre"].fillna(0) >= bar] if bar and df is not None and not df.empty else df
+    if limits:
+        df = await keep_limits(df, service, c, n)
+    return df.head(n) if df is not None and not df.empty else None
+
+
+async def model_picks(c: SearchConstraints, n: int, exclude: set) -> List[ProposedCandidate]:
+    """The top n of role_pool by role score and level together."""
+    df = await role_pool(c, exclude, 3 * n)
+    if df is None:
+        return []
+    weight = 1.0 if c.price_attitude == "quality_first" else 0.5
+    df = df.assign(_rank=df["role_score"].fillna(0) + weight * (df["calibre"].fillna(0) - 50) / 20)
+    return [ProposedCandidate(name=r["name"], team=r["team"],
+                              reason=f"High in the model's own ranking for {c.role} (role score {r['role_score']:+.2f})")
+            for _, r in df.sort_values("_rank", ascending=False).head(n).iterrows()]
+
+
 async def baseline_search(c: SearchConstraints, exclude: set) -> List[ProposedCandidate]:
-    from agents.verifier import fine_positions
     """Deterministic fallback. With the forecast model: the best projected players for the role,
-    within age and budget. Without it: top performers by xGChain/90 in the role."""
+    within the brief's limits. Without it: top performers by xGChain/90 in the role."""
     ctx = get_context()
-    service = await ctx.forecast()
-    if service is not None and c.role:
-        n = settings.MAX_CANDIDATES * 2
-        level = c.level if c.level in LEVEL_FLOOR and LEVEL_FLOOR[c.level] > 0 else None
-        wide = level or c.team_role in ROLE_RANK
-        df = await asyncio.to_thread(service.candidates, c.role, 200 if wide else n, c.target_team, c.max_age,
-                                     c.budget_max_m * 1e6 if c.budget_max_m else None, c.min_minutes,
-                                     c.target_leagues or None, exclude, min_age=c.min_age, age_on=date.today(),
-                                     sub_positions=fine_positions(c.position), min_position_share=0.3)
-        df = keep_team_role(df, service, c.team_role, c.target_team if c.team_role_club == "buying_club" else None)
-        df = rank_for_level(add_calibre(df, service), level, n) if level else (df.head(n) if df is not None else df)
-        if df is not None and not df.empty:
-            return [ProposedCandidate(name=r["name"], team=r["team"],
-                                      reason=f"Projected role score {r['role_score']:+.2f} for {c.role} (model)")
-                    for _, r in df.iterrows()]
+    df = await role_pool(c, exclude, settings.MAX_CANDIDATES * 2)
+    if df is not None:
+        return [ProposedCandidate(name=r["name"], team=r["team"],
+                                  reason=f"Projected role score {r['role_score']:+.2f} for {c.role} (model)")
+                for _, r in df.iterrows()]
     leagues = c.target_leagues or list(UNDERSTAT_LEAGUES)
     per_league = await asyncio.gather(*(
         ctx.search(lg, c.position, c.min_minutes, "xGChain_p90", settings.MAX_CANDIDATES * 2) for lg in leagues

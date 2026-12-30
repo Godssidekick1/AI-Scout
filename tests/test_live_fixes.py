@@ -260,7 +260,7 @@ def test_retired_cheap_model_falls_back_to_main(monkeypatch):
             return self
     monkeypatch.setattr(llm, "get_chat_model", lambda model=None, temperature=0.2: Chat(model))
 
-    async def fake_retries(fn, what, attempts=None, model=None):
+    async def fake_retries(fn, what, attempts=None, model=None, hand_over=False):
         used.append(model)
         if model != "main-model":
             raise llm.LLMError(f"{what}: model not available to this key (404 NOT_FOUND)")
@@ -750,3 +750,353 @@ def test_a_go_depends_on_the_likely_fee_not_the_market_value():
     fin = FinancialAssessment(player_id="1", likely_fee_m=73.5, fee_low_m=43.3, fee_high_m=124.7, fee_chance=0.45)
     said = risks(CharacterReport(player_id="1", player_name="X"), fin)
     assert "about EUR 74M" in said[0] or "about EUR 73M" in said[0]
+
+
+# ── natural-language dry run (Dec 2026): what a brief rules out, asks about, or can't have checked ──
+from models.llm_schemas import SearchConstraints  # noqa: E402
+
+
+def _parse_with(monkeypatch, request, previous="", **fields):
+    from agents.request_parser import parse_request
+    from core import llm
+
+    async def fake(schema, messages, **kw):
+        return SearchConstraints(**{"position": "winger", **fields})
+    monkeypatch.setattr(settings, "GOOGLE_API_KEY", "x")
+    monkeypatch.setattr(llm, "structured", fake)
+    return asyncio.run(parse_request({"user_request": request, "previous_request": previous}))
+
+
+def test_reader_undoes_what_the_model_invents(monkeypatch):
+    def c(request, previous="", **f):
+        return _parse_with(monkeypatch, request, previous, **f)["constraints"]
+    assert c("winger for everton, 35m", budget_max_m=35, budget_currency="GBP")["budget_max_m"] == 35      # no pound sign
+    assert c("winger, 45 mill quid", budget_max_m=45, budget_currency="GBP")["budget_stated"] == "£45M"
+    assert c("striker 60k budget", budget_max_m=60)["budget_max_m"] == pytest.approx(0.06)
+    assert c("striker, wages under 60k a week, 60m", budget_max_m=60)["budget_max_m"] == 60
+    assert c("a young cb", position="centre-back", experience="prospect", max_age=21)["max_age"] == 23
+    assert c("a young cb, under 21", position="centre-back", experience="prospect", max_age=20)["max_age"] == 20
+    assert c("winger under 24", max_age=24)["max_age"] == 23 and c("winger under 24", max_age=23)["max_age"] == 23
+    assert c("winger under 30m, 30 or younger", max_age=30)["max_age"] == 30
+    assert c("ones with more goals", min_goals=15)["min_goals"] is None
+    assert c("striker with 15+ league goals", position="striker", min_goals=15)["min_goals"] == 15
+    assert c("a right sided centre back", position="right-back")["position"] == "centre-back"
+    follow = c("a striker instead", "a left winger for Villa", position="poacher", role="creative_winger")
+    assert follow["position"] == "striker" and follow["role"] == "complete_forward"
+    assert c("isnt a diva, loan", cant_check=["isnt a diva", "a loan"])["cant_check"] == ["a loan"]
+
+
+def test_messages_that_need_no_search_get_an_answer(monkeypatch):
+    from agents import scout_workflow
+    hello = _parse_with(monkeypatch, "hello", position="any", request_kind="not_scouting")
+    assert "Tell me who" in hello["reply"]
+    assert "goalkeepers" in _parse_with(monkeypatch, "a keeper", position="goalkeeper")["reply"]
+    assert "reply" not in _parse_with(monkeypatch, "a winger")
+
+    async def finder(state):
+        raise AssertionError("no search should start")
+    monkeypatch.setattr(scout_workflow, "find_players", finder)
+    _parse_with(monkeypatch, "hello", position="any", request_kind="not_scouting")
+    from core import llm
+
+    async def fake(schema, messages, **kw):
+        return SearchConstraints(position="any", request_kind="not_scouting")
+    monkeypatch.setattr(llm, "structured", fake)
+    out = asyncio.run(scout_workflow.arun_scout("hello"))
+    assert "Tell me who" in out["reply"] and out["reports"] == [] and out["notes"] == []
+
+
+def test_a_greeting_does_not_use_up_the_visitors_hour():
+    from api.server import RunQuota
+    q = RunQuota(1, 10)
+    assert q.refuse("a", 0.0) == ""
+    q.give_back("a")
+    assert q.refuse("a", 1.0) == "" and q.refuse("a", 2.0) and q.today == 2
+
+
+def test_sides_and_second_positions():
+    from analysis.brief_limits import side_of, wanted_positions
+    from agents.verifier import fine_positions
+    assert fine_positions("left-back") == ("Left-Back",) and fine_positions("full-back") == ("Left-Back", "Right-Back")
+    assert fine_positions("right winger") == ("Right Winger", "Right Midfield")
+    assert side_of("left-footed right winger") == "right" and side_of("left-footed winger") is None
+    either = SearchConstraints(position="left winger", second_position="attacking midfielder")
+    main, also = wanted_positions(either)
+    assert "Left Winger" in main and "Attacking Midfield" in main and also is None
+    both = SearchConstraints(position="left-back", second_position="right-back", must_play_both=True)
+    assert wanted_positions(both) == (("Left-Back",), ("Right-Back",))
+
+
+def test_what_a_brief_rules_out():
+    from analysis.brief_limits import brief_notes, excluded, output_short
+    c = SearchConstraints(position="winger", exclude_players=["Rashford"], exclude_clubs=["Manchester United", "Tottenham Hotspur"],
+                          exclude_nationalities=["Brazil"], benchmark_player="Bukayo Saka", min_goals=10)
+    assert excluded(c, "Marcus Rashford", ["Barcelona"]) and excluded(c, "Bukayo Saka", ["Arsenal"])
+    assert "Manchester United" in excluded(c, "A B", ["Manchester United"]) and not excluded(c, "A B", ["Manchester City"])
+    assert excluded(c, "Raphinha", ["Barcelona"], "Brazil") and not excluded(c, "Raphinha", ["Barcelona"], "Portugal")
+    assert output_short(c, 6, 0) and not output_short(c, 6, 0, 0.5) and not output_short(c, 10, 0)     # half a season: 12
+    assert "a loan" in brief_notes({"cant_check": ["a loan"]})[0] and brief_notes({}) == []
+
+
+def _scripted(monkeypatch, constraints, finder):
+    """A whole offline run with this brief and a scripted finder."""
+    from agents.scout_workflow import arun_scout
+    real = llm.structured
+
+    async def structured(schema, messages, **kw):
+        return constraints.model_copy(deep=True) if schema is SearchConstraints else await real(schema, messages, **kw)
+    monkeypatch.setattr(llm, "structured", structured)
+    return run(arun_scout("is he worth 20m, or a winger")) if finder is None else run(arun_scout("a winger, 100m"))
+
+
+def test_named_players_are_judged_not_searched_for(monkeypatch, fake_gemini):
+    """'Are they worth 20m?' reports on them, even one a search would drop (over budget, or 400 minutes)."""
+    def never(messages, turn):
+        raise AssertionError("the agent should not search")
+    fake_gemini(never)
+    c = SearchConstraints(position="winger", request_kind="named_players", budget_max_m=20,
+                          named_players=["Dan Mercer", "Finn Hale", "Nobody Atall"])
+    out = _scripted(monkeypatch, c, None)
+    by = {r["player_name"]: r for r in out["reports"]}
+    assert set(by) == {"Dan Mercer", "Finn Hale"} and out["finder_attempts"] == 1
+    assert by["Dan Mercer"]["verdict"] == "NO-GO"                 # worth 90, asked at 20
+    assert [r["name"] for r in out["rejected"]] == ["Nobody Atall"]
+
+
+def test_ruled_out_players_and_clubs_never_reach_the_shortlist(monkeypatch, fake_gemini):
+    from tests.conftest import submit
+    names = ["Aaron Swift", "Ben Carver", "Gabriel Ortega", "Hugo Prado", "Jonas Keller", "Cole Vance"]
+    fake_gemini(lambda messages, turn: submit(names))
+    c = SearchConstraints(position="winger", budget_max_m=100, exclude_players=["Carver"], exclude_clubs=["Northside"],
+                          max_results=2, cant_check=["a loan"])
+    out = _scripted(monkeypatch, c, "agent")
+    assert len(out["reports"]) == 2 and "a loan" in out["notes"][0]
+    assert not {"Aaron Swift", "Ben Carver"} & {r["player_name"] for r in out["reports"]}
+    assert {"Aaron Swift", "Ben Carver"} <= {r["name"] for r in out["rejected"]}
+
+
+REAL_STRUCTURED = llm.structured
+
+
+def test_a_busy_model_hands_over_to_the_second_one(monkeypatch):
+    assert not llm.busy(llm.LLMError("request_parser cannot run (TypeError)"))
+    asked = []
+
+    class Model:
+        def __init__(self, name):
+            self.name = name
+
+        def with_structured_output(self, *a, **k):
+            return self
+
+        async def ainvoke(self, messages):
+            asked.append(self.name)
+            if self.name == "main":
+                raise RuntimeError("503 UNAVAILABLE: high demand")
+            return {"parsed": SearchConstraints(position="striker"), "raw": None, "parsing_error": None}
+    for k, v in {"GEMINI_MODEL": "main", "GEMINI_FAST_MODEL": "second", "LLM_MAX_RETRIES": 1, "LLM_CACHE": False,
+                 "GOOGLE_API_KEY": "x"}.items():
+        monkeypatch.setattr(settings, k, v)
+    monkeypatch.setattr(llm, "get_chat_model", lambda model=None, temperature=0.2: Model(model))
+    out = run(REAL_STRUCTURED(SearchConstraints, [], name="request_parser", temperature=0.0))
+    assert out.position == "striker" and asked == ["main", "second"]
+
+
+def test_a_move_between_leagues_keeps_each_spells_own_share():
+    """63 minutes in a copy of 41% of Ligue 1, then a complete La Liga season: about 2,400 minutes, not 5,667."""
+    import pandas as pd
+    from forecast.table import METRICS, player_seasons
+    base = {"us_id": "7", "name": "Mover", "season": 2025, "understat_position": "F", "games": 20, "assists": 0,
+            **{m: 1.0 for m in METRICS}}
+    ps = player_seasons(pd.DataFrame([
+        {**base, "team": "Lyon", "league": "ligue_1", "minutes": 63, "goals": 0, "season_share": 0.41},
+        {**base, "team": "Villarreal", "league": "la_liga", "minutes": 2272, "goals": 14, "season_share": 1.0}]))
+    row = ps.iloc[0]
+    assert row["team"] == "Villarreal" and 2400 < row["minutes_pace"] < 2450 and row["season_share"] > 0.95
+
+
+def test_a_winger_who_can_play_ten_is_not_a_right_winger():
+    from analysis.brief_limits import wanted_positions
+    c = SearchConstraints(position="left winger", second_position="attacking midfielder", must_play_both=True)
+    assert wanted_positions(c) == (("Left Winger", "Left Midfield"), ("Attacking Midfield", "Second Striker"))
+
+
+def test_price_brackets_and_the_buying_clubs_bar():
+    from analysis.brief_limits import below_bracket, can_play_both
+    from analysis.calibre import brief_bar, club_bar
+    c = SearchConstraints(position="winger", budget_min_m=40, budget_max_m=60)
+    assert below_bracket(c, 12) and not below_bracket(c, 30) and not below_bracket(c, None)
+    assert not below_bracket(SearchConstraints(position="winger", budget_max_m=60), 1)
+    assert club_bar(1400) == 24 and club_bar(1900) == 51 and 36 < club_bar(1625) < 40 and club_bar(None) == 0
+
+    class Service:
+        def _team_row(self, team):
+            return {"elo": 1781.0}
+    barca = SearchConstraints(position="striker", target_team="Barcelona")
+    assert brief_bar(Service(), barca) == 51
+    for loose in ({"level": "squad"}, {"experience": "prospect"}, {"price_attitude": "value"}, {"target_team": None}):
+        assert brief_bar(Service(), barca.model_copy(update=loose)) == 0
+    assert can_play_both({"Right-Back": 0.6, "Left-Back": 0.28}, ("Left-Back",), ("Right-Back",))
+    assert not can_play_both({"Left Winger": 0.57, "Right Winger": 0.43}, ("Left Winger",), ("Attacking Midfield",))
+
+
+def test_no_clean_go_on_part_time_minutes():
+    from agents.report_writer import not_regular, verdict
+    assert verdict(75, 2, "Easy", 0.9) == "GO" and verdict(75, 2, "Easy", 0.9, regular=False) == "CAUTION"
+    assert not_regular({"regular": False}) and not not_regular({"regular": True})
+
+
+def test_better_than_a_named_player(monkeypatch):
+    """'Better than Jackson' keeps only players who project above him in the role."""
+    import pandas as pd
+    from agents import player_finder, verifier
+    from core.context import start_context
+
+    async def theirs(c):
+        return 0.4
+    monkeypatch.setattr(verifier, "benchmark_score", theirs)
+
+    class Service:
+        def current(self):
+            return pd.DataFrame({"us_id": ["1", "2"], "goals": [9, 9], "assists": [1, 1], "season_share": [1.0, 1.0]})
+    df = pd.DataFrame({"us_id": ["1", "2"], "name": ["A Better", "B Worse"], "team": ["X", "Y"], "role_score": [0.9, 0.1]})
+    start_context()
+    c = SearchConstraints(position="striker", benchmark_player="Jackson", beat_benchmark=True)
+    assert list(run(player_finder.keep_limits(df, Service(), c, 5))["name"]) == ["A Better"]
+
+
+def test_every_free_model_is_tried_before_the_keyword_rules(monkeypatch):
+    """The daily quota is per model: out on the first two, the third still answers, and the used-up ones are skipped."""
+    asked = []
+
+    async def once(schema, messages, *, name, model=None, temperature=0.2, hand_over=False):
+        asked.append(model)
+        if model != "c":
+            raise llm.LLMError(f"{name}: Gemini daily quota used up")
+        return SearchConstraints(position="striker")
+    for k, v in {"GEMINI_MODEL": "a", "GEMINI_FAST_MODEL": "b", "GEMINI_BRIEF_FALLBACKS": "b,c"}.items():
+        monkeypatch.setattr(settings, k, v)
+    monkeypatch.setattr(llm, "_structured_once", once)
+    monkeypatch.setattr(llm, "_out_until", {})
+    assert run(REAL_STRUCTURED(SearchConstraints, [], name="x")).position == "striker" and asked == ["a", "b", "c"]
+    run(REAL_STRUCTURED(SearchConstraints, [], name="x"))
+    assert asked[3:] == ["c"]
+
+
+def test_keyword_rules_keep_what_a_brief_rules_out(monkeypatch):
+    """Out of quota, 'cheaper, and no one from barcelona' came back with two Barcelona players and no warning."""
+    from agents.request_parser import fallback_parse, parse_request
+    c = fallback_parse("cheaper, and no one from barcelona", "a left winger for Aston Villa, 70m")
+    assert (c.position, c.target_team, c.budget_max_m, c.exclude_clubs) == ("left winger", "Aston Villa", 46.7, ["Barcelona"])
+    assert len(fallback_parse("winger, not from the big six").exclude_clubs) == 6
+    assert "premier_league" not in fallback_parse("striker, not from the premier league").target_leagues
+    assert fallback_parse("anyone but Rashford, a winger").exclude_players == ["Rashford"]
+    assert fallback_parse("compare saka and raphinha").named_players == ["Saka", "Raphinha"]
+    assert fallback_parse("no brazilians, a midfielder").exclude_nationalities == ["Brazil"]
+
+    async def down(*a, **k):
+        raise llm.LLMError("daily quota")
+    monkeypatch.setattr(settings, "GOOGLE_API_KEY", "x")
+    monkeypatch.setattr(llm, "structured", down)
+    from analysis.brief_limits import brief_notes
+    out = run(parse_request({"user_request": "a striker, 50m"}))
+    assert "keyword rules" in brief_notes(out["constraints"])[0]
+
+
+def test_a_preferred_nationality_is_not_a_condition():
+    from agents.verifier import profile_checks
+    c = SearchConstraints(position="centre-back", nationalities=["France"])
+    assert profile_checks(c, {"nationality": "Spain"})[0]
+    refused, notes = profile_checks(c.model_copy(update={"nationality_optional": True}), {"nationality": "Spain"})
+    assert not refused and "preferred France" in notes[0]
+
+
+def test_models_own_top_names_are_checked_with_the_agents(monkeypatch, fake_gemini):
+    """The agent never proposed Harry Kane to Barcelona; the model's ranking had him first."""
+    from agents import player_finder
+    from models.player_data import ProposedCandidate
+    from tests.conftest import submit
+
+    async def picks(c, n, exclude):
+        assert "aaron swift" in exclude
+        return [ProposedCandidate(name="Gabriel Ortega", reason="model")]
+    monkeypatch.setattr(player_finder, "model_picks", picks)
+    fake_gemini(lambda messages, turn: submit(["Aaron Swift"]))
+    state = {"constraints": SearchConstraints(position="winger").model_dump()}
+    out = run(player_finder.find_players(state))
+    assert [p["name"] for p in out["proposals"]] == ["Aaron Swift", "Gabriel Ortega"] and "plus 1" in out["messages"][0]
+    state = {"constraints": SearchConstraints(position="winger", price_attitude="value").model_dump()}
+    assert len(run(player_finder.find_players(state))["proposals"]) == 1       # a bargain hunt keeps the agent's list
+
+
+def test_styles_named_without_a_coach():
+    from analysis.tactical_fit import system_key
+    assert system_key("deep block and counter-attack") == "conte" and system_key("Klopp gegenpressing") == "slot"
+    assert system_key("Guardiola possession") == "guardiola" and system_key(None) == "general"
+
+
+def test_an_overloaded_model_gets_one_try_when_another_waits():
+    tries = []
+
+    async def slow():
+        tries.append(1)
+        raise asyncio.TimeoutError()
+    with pytest.raises(llm.LLMError) as e:
+        run(llm.with_retries(slow, "x", attempts=3, hand_over=True))
+    assert len(tries) == 1 and llm.busy(e.value)
+
+
+def test_no_waiting_for_models_known_to_be_out(monkeypatch):
+    for k, v in {"GEMINI_MODEL": "a", "GEMINI_FAST_MODEL": "b", "GEMINI_BRIEF_FALLBACKS": ""}.items():
+        monkeypatch.setattr(settings, k, v)
+    now = time.monotonic()
+    monkeypatch.setattr(llm, "_out_until", {"a": now + 3000, "b": now + 60})
+    assert llm.model_chain() == ["b"]                       # b is only busy
+    monkeypatch.setattr(llm, "_out_until", {"a": now + 3000, "b": now + 3000})
+    assert llm.model_chain() == []
+    with pytest.raises(llm.LLMError, match="quota"):
+        run(REAL_STRUCTURED(SearchConstraints, [], name="x"))
+
+
+def test_keyword_rules_read_a_price_range():
+    from agents.request_parser import fallback_parse
+    c = fallback_parse("premier league winger, 40 to 60 million")
+    assert (c.budget_min_m, c.budget_max_m) == (40, 60)
+    assert fallback_parse("a striker aged 24 to 29, 30m").budget_min_m is None
+
+
+@pytest.mark.parametrize("brief, want", [
+    ("young cb, french preferably, budget thirty five million",
+     {"position": "centre-back", "budget_max_m": 35, "experience": "prospect", "nationalities": ["France"], "nationality_optional": True, "max_age": None}),
+    ("give me 5 strikers under 40 million who are better than Jackson",
+     {"max_results": 5, "max_age": None, "budget_max_m": 40, "benchmark_player": "Jackson", "beat_benchmark": True}),
+    ("striker, any league apart from ligue 1, not more than 45 mil", {"target_leagues": ["bundesliga", "la_liga", "premier_league", "serie_a"], "budget_max_m": 45}),
+    ("we have enough wingers, need a holding midfielder, 23 to 27", {"position": "defensive midfielder", "min_age": 23, "max_age": 27, "budget_max_m": None}),
+    ("a striker, budget 60m, must be 1.85m or taller", {"min_height_cm": 185, "budget_max_m": 60}),
+    ("a real focal point up front, 60k", {"target_team": None, "position": "striker", "budget_max_m": 0.06}),
+    ("u21 cm on loan", {"max_age": 20, "position": "midfielder", "cant_check": ["on loan"]}),
+    ("whats the weather in goa", {"request_kind": "not_scouting"}),
+    ("find me a player", {"request_kind": "search", "position": "any"}),
+])
+def test_keyword_reader(brief, want):
+    from agents.brief_rules import fallback_parse
+    got = fallback_parse(brief).model_dump()
+    assert {k: got[k] for k in want} == want
+
+
+def test_keyword_reader_lays_a_follow_up_over_the_brief():
+    from agents.brief_rules import fallback_parse
+    before = "a left winger for Aston Villa, under 25, 70m"
+    c = fallback_parse("raise it to 100m, and age doesnt matter", before)
+    assert (c.position, c.target_team, c.budget_max_m, c.max_age) == ("left winger", "Aston Villa", 100, None)
+    assert fallback_parse("a striker instead", before).position == "striker"
+
+
+def test_small_talk_asks_no_model(monkeypatch):
+    from agents.request_parser import parse_request
+
+    async def never(*a, **k):
+        raise AssertionError("asked Gemini about 'hello'")
+    monkeypatch.setattr(settings, "GOOGLE_API_KEY", "x")
+    monkeypatch.setattr(llm, "structured", never)
+    assert "Tell me who" in run(parse_request({"user_request": "hello!"}))["reply"]

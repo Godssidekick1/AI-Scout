@@ -130,23 +130,27 @@ def suggested_retry_delay(text: str) -> Optional[float]:
 
 
 async def with_retries(fn: Callable[[], Awaitable[R]], what: str,
-                       attempts: Optional[int] = None, model: Optional[str] = None) -> Tuple[R, int]:
+                       attempts: Optional[int] = None, model: Optional[str] = None,
+                       hand_over: bool = False) -> Tuple[R, int]:
     """Run `fn` with exponential backoff + jitter. Returns (result, attempts_used).
     With `model`, each attempt is paced by that model's rate limiter, and a 429 that says how long
-    to wait is waited out (up to LLM_MAX_RATE_WAIT_S) instead of the short backoff."""
+    to wait is waited out (up to LLM_MAX_RATE_WAIT_S) instead of the short backoff.
+    hand_over: there are other models, so an overloaded one gets a single try. Three slow tries on each
+    of four models once made a search take eight minutes."""
+    timeout = min(settings.LLM_TIMEOUT_S, settings.LLM_HANDOVER_TIMEOUT_S) if hand_over else settings.LLM_TIMEOUT_S
     attempts = attempts or settings.LLM_MAX_RETRIES
     last: Optional[BaseException] = None
     for i in range(1, attempts + 1):
         try:
             if model is not None:
                 await rate_limiter(model).acquire()
-            return await asyncio.wait_for(fn(), timeout=settings.LLM_TIMEOUT_S), i
+            return await asyncio.wait_for(fn(), timeout=timeout), i
         except (AttributeError, ImportError, TypeError, NameError) as e:
             # a broken or outdated install, or a code bug: retrying cannot help
             raise LLMError(f"{what} cannot run ({type(e).__name__}: {e}). This is an environment problem, "
                            "not a network one: try  pip install -U -r requirements.txt") from e
         except Exception as e:  # noqa: BLE001 - network, rate limits, timeouts: worth retrying
-            text = str(e)
+            text = str(e) or type(e).__name__           # a TimeoutError has no message
             if "RESOURCE_EXHAUSTED" in text and ("PerDay" in text or "per day" in text.lower()):
                 # a daily quota resets in hours: retrying in seconds only burns time
                 raise LLMError(f"{what}: Gemini daily quota used up (free tier allows about 20 requests a day "
@@ -154,6 +158,8 @@ async def with_retries(fn: Callable[[], Awaitable[R]], what: str,
             if "NOT_FOUND" in text or "404" in text.split("(")[0] or "is not found" in text:
                 raise LLMError(f"{what}: model not available to this key ({text[:200]})") from e
             last = e
+            if hand_over and busy(text):
+                raise LLMError(f"{what} failed, model busy: {text[:300]}") from e
             if i == attempts:
                 break
             delay = min(8.0, 0.5 * 2 ** (i - 1)) + random.uniform(0, 0.25)
@@ -163,6 +169,11 @@ async def with_retries(fn: Callable[[], Awaitable[R]], what: str,
             logger.warning("%s failed (attempt %d/%d): %s; retrying in %.1fs", what, i, attempts, e, delay)
             await asyncio.sleep(delay)
     raise LLMError(f"{what} failed after {attempts} attempts: {last}") from last
+
+
+def busy(e) -> bool:
+    """The model is overloaded, timing out or out of quota: another model may still answer."""
+    return bool(re.search(r"503|UNAVAILABLE|high demand|429|RESOURCE_EXHAUSTED|daily quota|Timeout|504|DEADLINE", str(e)))
 
 
 def _usage(msg: Optional[BaseMessage]) -> Tuple[int, int]:
@@ -179,9 +190,9 @@ def _cache_key(model: str, schema: Type[BaseModel], messages: List[BaseMessage])
     return "llm:" + hashlib.sha256(payload.encode()).hexdigest()
 
 
-async def structured(schema: Type[T], messages: List[BaseMessage], *, name: str,
-                     model: Optional[str] = None, temperature: float = 0.2) -> T:
-    """Call Gemini and get back a validated instance of `schema`."""
+async def _structured_once(schema: Type[T], messages: List[BaseMessage], *, name: str,
+                           model: Optional[str] = None, temperature: float = 0.2, hand_over: bool = False) -> T:
+    """One model's answer as a validated instance of `schema`, with retries."""
     model = model or settings.GEMINI_MODEL
     trace = current_trace()
 
@@ -201,14 +212,7 @@ async def structured(schema: Type[T], messages: List[BaseMessage], *, name: str,
         return out
 
     t0 = time.perf_counter()
-    try:
-        out, used = await with_retries(call, name, model=model)
-    except LLMError as e:
-        # a model closed to this key (gemini-2.5-flash-lite for new keys, Dec 2026): use the main model
-        if "not available to this key" not in str(e) or model == settings.GEMINI_MODEL:
-            raise
-        logger.warning("%s: %s is not available to this key; using %s", name, model, settings.GEMINI_MODEL)
-        return await structured(schema, messages, name=name, model=settings.GEMINI_MODEL, temperature=temperature)
+    out, used = await with_retries(call, name, model=model, hand_over=hand_over)
     tin, tout = _usage(out.get("raw"))
     trace.record_llm(name, model, tin, tout, (time.perf_counter() - t0) * 1000, attempts=used)
 
@@ -219,12 +223,58 @@ async def structured(schema: Type[T], messages: List[BaseMessage], *, name: str,
     return result
 
 
+_out_until: Dict[str, float] = {}        # model -> when to try it again, after its daily quota ran out
+QUOTA_PAUSE_S, BUSY_PAUSE_S = 3600.0, 120.0
+
+
+def model_chain(first: Optional[str] = None) -> List[str]:
+    """Models to try in order. Each has its own free daily quota and its own busy spells, so when one is out
+    the next usually still answers; the keyword rules are the last resort, not the second."""
+    names = [first or settings.GEMINI_MODEL, settings.GEMINI_MODEL, settings.GEMINI_FAST_MODEL,
+             *(m.strip() for m in settings.GEMINI_BRIEF_FALLBACKS.split(","))]
+    names = [m for m in dict.fromkeys(names) if m]
+    now = time.monotonic()
+    ready = [m for m in names if _out_until.get(m, 0) <= now]
+    if not ready:       # all resting: one that is only busy is still worth a try, one out of daily quota isn't
+        soonest = min(names, key=lambda m: _out_until[m])
+        ready = [soonest] if _out_until[soonest] - now <= BUSY_PAUSE_S else []
+    return ready
+
+
+def try_next(model: str, e: BaseException) -> bool:
+    """Is another model worth trying after this failure? Rests a model that is overloaded or out of quota."""
+    if "daily quota" in str(e) or "not available to this key" in str(e):
+        _out_until[model] = time.monotonic() + QUOTA_PAUSE_S
+        return True
+    if busy(e):
+        _out_until[model] = time.monotonic() + BUSY_PAUSE_S
+        return True
+    return False
+
+
+async def structured(schema: Type[T], messages: List[BaseMessage], *, name: str, model: Optional[str] = None,
+                     temperature: float = 0.2, chain: bool = True) -> T:
+    """Call Gemini and get back a validated instance of `schema`, from the first model that can answer.
+    chain=False asks only `model` (forecast.brief keeps its own list)."""
+    models = model_chain(model) if chain else [model or settings.GEMINI_MODEL]
+    start = time.monotonic()
+    for m in models:
+        try:
+            return await _structured_once(schema, messages, name=name, model=m, temperature=temperature,
+                                          hand_over=len(models) > 1)
+        except LLMError as e:
+            if m == models[-1] or not try_next(m, e) or time.monotonic() - start > settings.LLM_CHAIN_BUDGET_S:
+                raise
+            logger.warning("%s: %s can't answer now (%s); trying the next model", name, m, str(e)[:120])
+    raise LLMError(f"{name}: every free Gemini model's daily quota is used up; they reset within 24 hours")
+
+
 async def invoke_with_tools(bound_model, messages: List[BaseMessage], *, name: str,
-                            model: Optional[str] = None) -> AIMessage:
+                            model: Optional[str] = None, hand_over: bool = False) -> AIMessage:
     """One turn of a tool-calling conversation, with retries and accounting."""
     model = model or settings.GEMINI_MODEL
     t0 = time.perf_counter()
-    msg, used = await with_retries(lambda: bound_model.ainvoke(messages), name, model=model)
+    msg, used = await with_retries(lambda: bound_model.ainvoke(messages), name, model=model, hand_over=hand_over)
     tin, tout = _usage(msg)
     current_trace().record_llm(name, model, tin, tout, (time.perf_counter() - t0) * 1000, attempts=used)
     return msg
